@@ -15,7 +15,8 @@ namespace MemeStreamApi.controller
     public class MemeDetectorController : ControllerBase
     {
         private readonly HttpClient _httpClient;
-        private readonly string _apiKey;
+        private readonly string? _apiKey;
+        private readonly string _modelName;
         private readonly IMemeDetectionService _memeDetectionService;
         
         public MemeDetectorController(HttpClient httpClient, IMemeDetectionService memeDetectionService)
@@ -23,6 +24,8 @@ namespace MemeStreamApi.controller
             _httpClient = httpClient;
             _memeDetectionService = memeDetectionService;
             _apiKey = Environment.GetEnvironmentVariable("GEMINI_API_KEY");
+            var configuredModel = Environment.GetEnvironmentVariable("MODEL_NAME")?.Trim();
+            _modelName = string.IsNullOrEmpty(configuredModel) ? "gemini-3.8-flash" : configuredModel;
         }
         
         [HttpPost("test")]
@@ -60,7 +63,7 @@ namespace MemeStreamApi.controller
                 _httpClient.DefaultRequestHeaders.Add("x-goog-api-key", _apiKey);
 
                 var response = await _httpClient.PostAsync(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent",
                     content
                 );
                 

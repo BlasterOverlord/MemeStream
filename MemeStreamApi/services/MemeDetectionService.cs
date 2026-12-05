@@ -16,6 +16,7 @@ namespace MemeStreamApi.services
     public class MemeDetectionService : IMemeDetectionService
     {
         private readonly List<string> _apiKeys;
+        private readonly string _modelName;
         private readonly HttpClient _httpClient;
         private readonly ILogger<MemeDetectionService> _logger;
         private static int _currentKeyIndex = 0;
@@ -26,6 +27,8 @@ namespace MemeStreamApi.services
             _httpClient = httpClient;
             _logger = logger;
             _apiKeys = LoadApiKeys();
+            var configuredModel = Environment.GetEnvironmentVariable("MODEL_NAME")?.Trim();
+            _modelName = string.IsNullOrEmpty(configuredModel) ? "gemini-3.8-flash" : configuredModel;
         }
 
         private List<string> LoadApiKeys()
@@ -460,7 +463,7 @@ Respond with ONLY the JSON object, no additional text.";
                 _httpClient.DefaultRequestHeaders.Add("x-goog-api-key", apiKey);
 
                 var response = await _httpClient.PostAsync(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent",
                     content
                 );
 
@@ -754,7 +757,7 @@ Respond with ONLY the JSON object, no additional text.";
                 _httpClient.DefaultRequestHeaders.Add("x-goog-api-key", apiKey);
 
                 var response = await _httpClient.PostAsync(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent",
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent",
                     content
                 );
 

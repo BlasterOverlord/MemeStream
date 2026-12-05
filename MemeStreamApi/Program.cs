@@ -28,7 +28,7 @@ if (jwtKey.Length < 32 || jwtKey.Contains("replace", StringComparison.OrdinalIgn
     throw new InvalidOperationException("Jwt__Key must be a private random value of at least 32 characters.");
 }
 
-var frontendUrl = builder.Configuration["FRONTEND_URL"] ?? "http://localhost:5173";
+var frontendUrl = (builder.Configuration["FRONTEND_URL"] ?? "http://localhost:5173").TrimEnd('/');
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddAuthentication(options =>
@@ -145,6 +145,8 @@ builder.Services.AddCors(options =>
             .AllowCredentials());
 });
 var app = builder.Build();
+
+Directory.CreateDirectory("Uploads");
 
 // Auto-run migrations on startup (for production deployment)
 using (var scope = app.Services.CreateScope())

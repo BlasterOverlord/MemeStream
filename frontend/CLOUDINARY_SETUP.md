@@ -5,16 +5,21 @@ This document explains how Cloudinary is integrated into MemeStream for image up
 ## Configuration
 
 ### Environment Variables
-Make sure your `.env` file contains:
+Make sure your `frontend/.env` file contains:
 ```env
-VITE_CLOUDINARY_CLOUD_NAME=dsb7ttev4
-VITE_CLOUDINARY_API_KEY=447622964742226
-VITE_CLOUDINARY_API_SECRET=qPHKa5sa89aPjcKFWiIpVac02wE
+VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name
+# Recommended: unsigned upload preset
+VITE_CLOUDINARY_UPLOAD_PRESET=your_unsigned_upload_preset
+# Alternative (only if using signed uploads instead of an unsigned preset):
+# VITE_CLOUDINARY_API_KEY=your_api_key
+# VITE_CLOUDINARY_API_SECRET=your_api_secret
 ```
 
-## No Upload Presets Required!
+## Upload Modes Supported
 
-This implementation uses **signed uploads** without requiring any upload presets to be configured in Cloudinary. The system will work automatically with your Cloudinary credentials.
+[cloudinary.js](src/utils/cloudinary.js) supports two modes:
+1. **Unsigned Upload Preset (Recommended):** Set `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` in `frontend/.env` (keeps your API secret out of the browser).
+2. **Signed Uploads (Fallback):** Set `VITE_CLOUDINARY_CLOUD_NAME`, `VITE_CLOUDINARY_API_KEY`, and `VITE_CLOUDINARY_API_SECRET` if you don't want to configure an upload preset (only recommended for local testing, since `VITE_*` variables are bundled into client-side code).
 
 ## Components
 

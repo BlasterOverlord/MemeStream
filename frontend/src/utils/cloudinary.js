@@ -1,11 +1,24 @@
 // Cloudinary configuration and upload utilities
 import { Cloudinary } from 'cloudinary-core';
 
-// Initialize Cloudinary
-const cloudinary = new Cloudinary({
-  cloud_name: import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'dsb7ttev4',
-  secure: true,
+// Helper to read Cloudinary configuration from Vite environment variables
+const getCloudinaryConfig = () => ({
+  cloudName: import.meta.env.VITE_CLOUDINARY_CLOUD_NAME?.trim() || '',
+  uploadPreset: import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET?.trim() || '',
+  apiKey: import.meta.env.VITE_CLOUDINARY_API_KEY?.trim() || '',
+  apiSecret: import.meta.env.VITE_CLOUDINARY_API_SECRET?.trim() || '',
 });
+
+const getCloudinaryInstance = () => {
+  const { cloudName } = getCloudinaryConfig();
+  if (!cloudName) {
+    throw new Error('Missing VITE_CLOUDINARY_CLOUD_NAME in frontend/.env.');
+  }
+  return new Cloudinary({
+    cloud_name: cloudName,
+    secure: true,
+  });
+};
 
 // Generate SHA-1 signature for Cloudinary signed uploads
 const generateCloudinarySignature = async (paramsToSign, apiSecret) => {
@@ -29,33 +42,43 @@ const generateCloudinarySignature = async (paramsToSign, apiSecret) => {
   return hashHex;
 };
 
-// Cloudinary signed upload function (no presets required)
+// Cloudinary upload function (supports unsigned upload preset or signed upload)
 export const uploadImageToCloudinary = async (file) => {
   try {
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'dsb7ttev4';
-    const apiKey = import.meta.env.VITE_CLOUDINARY_API_KEY || '447622964742226';
-    const apiSecret = import.meta.env.VITE_CLOUDINARY_API_SECRET || 'qPHKa5sa89aPjcKFWiIpVac02wE';
-    
-    const timestamp = Math.floor(Date.now() / 1000);
-    
-    // Parameters for signing (sorted alphabetically, excluding file and api_key)
-    const paramsToSign = {
-      folder: 'memestream',
-      timestamp: timestamp,
-      transformation: 'f_auto,q_auto:good'
-    };
-    
-    // Generate signature
-    const signature = await generateCloudinarySignature(paramsToSign, apiSecret);
-    
+    const { cloudName, uploadPreset, apiKey, apiSecret } = getCloudinaryConfig();
+
+    if (!cloudName) {
+      throw new Error('Missing VITE_CLOUDINARY_CLOUD_NAME in frontend/.env.');
+    }
+
     const formData = new FormData();
     formData.append('file', file);
-    formData.append('api_key', apiKey);
-    formData.append('timestamp', timestamp);
-    formData.append('signature', signature);
     formData.append('folder', 'memestream');
-    formData.append('transformation', 'f_auto,q_auto:good');
-    
+
+    if (uploadPreset) {
+      formData.append('upload_preset', uploadPreset);
+    } else if (apiKey && apiSecret) {
+      const timestamp = Math.floor(Date.now() / 1000);
+
+      // Parameters for signing (sorted alphabetically, excluding file and api_key)
+      const paramsToSign = {
+        folder: 'memestream',
+        timestamp: timestamp,
+        transformation: 'f_auto,q_auto:good'
+      };
+
+      const signature = await generateCloudinarySignature(paramsToSign, apiSecret);
+
+      formData.append('api_key', apiKey);
+      formData.append('timestamp', timestamp);
+      formData.append('signature', signature);
+      formData.append('transformation', 'f_auto,q_auto:good');
+    } else {
+      throw new Error(
+        'Missing Cloudinary upload credentials in frontend/.env. Set VITE_CLOUDINARY_UPLOAD_PRESET (recommended) or VITE_CLOUDINARY_API_KEY and VITE_CLOUDINARY_API_SECRET.'
+      );
+    }
+
     const uploadUrl = `https://api.cloudinary.com/v1_1/${cloudName}/image/upload`;
 
     const response = await fetch(uploadUrl, {
@@ -101,7 +124,7 @@ export const getOptimizedImageUrl = (publicId, options = {}) => {
     format = 'auto',
   } = options;
 
-  return cloudinary.url(publicId, {
+  return getCloudinaryInstance().url(publicId, {
     transformation: [
       {
         width,
