@@ -61,26 +61,19 @@ namespace MemeStreamApi.services
             var clientId = GetEnv("GMAIL_OAUTH_CLIENT_ID");
             var clientSecret = GetEnv("GMAIL_OAUTH_CLIENT_SECRET");
             var refreshToken = GetEnv("GMAIL_OAUTH_REFRESH_TOKEN");
-            var smtpPassword = GetEnv("SMTP_PASSWORD");
 
-            if (!string.IsNullOrWhiteSpace(clientId)
-                && !string.IsNullOrWhiteSpace(clientSecret)
-                && !string.IsNullOrWhiteSpace(refreshToken))
-            {
-                var accessToken = await GetGoogleAccessTokenAsync(clientId, clientSecret, refreshToken);
-                var oauth2 = new SaslMechanismOAuth2(smtpUsername, accessToken);
-                await smtp.AuthenticateAsync(oauth2);
-            }
-            else if (!string.IsNullOrWhiteSpace(smtpPassword))
-            {
-                await smtp.AuthenticateAsync(smtpUsername, smtpPassword);
-            }
-            else
+            if (string.IsNullOrWhiteSpace(clientId)
+                || string.IsNullOrWhiteSpace(clientSecret)
+                || string.IsNullOrWhiteSpace(refreshToken))
             {
                 throw new InvalidOperationException(
-                    "Email authentication is not configured. Set GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, and GMAIL_OAUTH_REFRESH_TOKEN (or SMTP_PASSWORD)."
+                    "Gmail OAuth 2.0 is not configured. Set GMAIL_OAUTH_CLIENT_ID, GMAIL_OAUTH_CLIENT_SECRET, and GMAIL_OAUTH_REFRESH_TOKEN."
                 );
             }
+
+            var accessToken = await GetGoogleAccessTokenAsync(clientId, clientSecret, refreshToken);
+            var oauth2 = new SaslMechanismOAuth2(smtpUsername, accessToken);
+            await smtp.AuthenticateAsync(oauth2);
 
             await smtp.SendAsync(email);
             await smtp.DisconnectAsync(true);
