@@ -47,7 +47,7 @@ const notificationReducer = (state, action) => {
         unreadCount: action.payload.unreadCount || 0
       };
     
-    case actionTypes.ADD_NOTIFICATION:
+    case actionTypes.ADD_NOTIFICATION: {
       const newNotification = action.payload;
       const updatedNotifications = [newNotification, ...state.notifications];
       const updatedRecent = [newNotification, ...state.recentNotifications].slice(0, 5);
@@ -58,6 +58,7 @@ const notificationReducer = (state, action) => {
         recentNotifications: updatedRecent,
         unreadCount: !newNotification.isRead ? state.unreadCount + 1 : state.unreadCount
       };
+    }
     
     case actionTypes.UPDATE_NOTIFICATION:
       return {
@@ -70,7 +71,7 @@ const notificationReducer = (state, action) => {
         )
       };
     
-    case actionTypes.REMOVE_NOTIFICATION:
+    case actionTypes.REMOVE_NOTIFICATION: {
       const filteredNotifications = state.notifications.filter(n => n.id !== action.payload);
       const removedNotification = state.notifications.find(n => n.id === action.payload);
       
@@ -81,6 +82,7 @@ const notificationReducer = (state, action) => {
         unreadCount: removedNotification && !removedNotification.isRead ? 
           Math.max(0, state.unreadCount - 1) : state.unreadCount
       };
+    }
     
     case actionTypes.SET_UNREAD_COUNT:
       return { ...state, unreadCount: action.payload };
@@ -88,7 +90,7 @@ const notificationReducer = (state, action) => {
     case actionTypes.SET_RECENT_NOTIFICATIONS:
       return { ...state, recentNotifications: action.payload };
     
-    case actionTypes.MARK_AS_READ:
+    case actionTypes.MARK_AS_READ: {
       const notificationToRead = state.notifications.find(n => n.id === action.payload);
       return {
         ...state,
@@ -101,6 +103,7 @@ const notificationReducer = (state, action) => {
         unreadCount: notificationToRead && !notificationToRead.isRead ? 
           Math.max(0, state.unreadCount - 1) : state.unreadCount
       };
+    }
     
     case actionTypes.MARK_ALL_AS_READ:
       return {

@@ -1,189 +1,74 @@
-# MemeStream Deployment Guide for Render
+# Deploy MemeStream to Render
 
-This guide will help you deploy the MemeStream application to Render with the database hosted on Exonhost.
+This guide deploys the API and frontend from this repository. Before deploying, create a managed PostgreSQL database that accepts connections from Render. Check the current pricing, backups, and connection limits for your chosen provider.
 
-## Prerequisites
+## 1. Prepare credentials
 
-1. **Render Account**: Sign up at [render.com](https://render.com)
-2. **Exonhost Account**: Set up PostgreSQL database at [exonhost.com](https://exonhost.com)
-3. **GitHub Repository**: Your code should be in a GitHub repository
+Create a separate production database and a private JWT signing key of at least 32 random characters. Keep credentials in Render's environment-variable dashboard or a password manager. Never commit production credentials, `.env` files, or real values in documentation.
 
-## Database Setup (Exonhost)
+The database setting must use Npgsql's connection-string format:
 
-1. **Create PostgreSQL Database on Exonhost**:
-
-   - Log in to your Exonhost panel
-   - Create a new PostgreSQL database instance
-   - Note down the connection details:
-     - Host
-     - Port (usually 5432)
-     - Database name
-     - Username
-     - Password
-
-2. **Database Connection String Format**:
-   ```
-   Host=your-db-host.exonhost.com;Port=5432;Database=your-db-name;Username=your-username;Password=your-password;SSL Mode=Require;
-   ```
-
-## Backend Deployment (Render Web Service)
-
-1. **Create New Web Service**:
-
-   - Go to Render Dashboard
-   - Click "New" → "Web Service"
-   - Connect your GitHub repository
-   - Select the repository containing your MemeStream code
-
-2. **Configure Service Settings**:
-
-   - **Name**: `memestream-backend`
-   - **Region**: Choose closest to your users
-   - **Branch**: `main` or your preferred branch
-   - **Root Directory**: `MemeStreamApi`
-   - **Runtime**: `Docker`
-   - **Dockerfile Path**: `MemeStreamApi/Dockerfile`
-
-3. **Environment Variables**:
-   Set these in Render's Environment Variables section:
-
-   ```bash
-   # Database Configuration (from Exonhost)
-   ConnectionStrings__MemeStreamDb=Host=your-exonhost-host;Port=5432;Database=your-db-name;Username=your-username;Password=your-password;SSL Mode=Require;
-
-   # JWT Configuration
-   Jwt__Key=G7v9x!pQz2Lk@1sT4wRb8Yc6Nf$0jVmrghebfghegdf
-   Jwt__Issuer=https://your-backend-app.onrender.com
-   Jwt__Audience=https://your-frontend-app.onrender.com
-
-   # Gemini AI Configuration
-   GEMINI_API_KEY=AIzaSyC_LOMralehMxQRh2p4t-P3Fyoasf2uNcc
-   MODEL_NAME=gemini-1.5-flash
-
-   # Email Configuration
-   SENDER_NAME=MemeStream
-   SENDER_EMAIL=mashrur9550@gmail.com
-   SMTP_SERVER=smtp.gmail.com
-   SMTP_PORT=587
-   SMTP_USERNAME=mashrur9550@gmail.com
-   SMTP_PASSWORD=xapebgjvqgfahqiq
-
-   # Frontend URL (will be updated after frontend deployment)
-   FRONTEND_URL=https://your-frontend-app.onrender.com
-
-   # Production environment
-   ASPNETCORE_ENVIRONMENT=Production
-   ```
-
-4. **Advanced Settings**:
-   - **Auto-Deploy**: Yes
-   - **Health Check Path**: `/health` (optional)
-
-## Frontend Deployment (Render Static Site)
-
-1. **Create New Static Site**:
-
-   - Go to Render Dashboard
-   - Click "New" → "Static Site"
-   - Connect the same GitHub repository
-
-2. **Configure Static Site Settings**:
-
-   - **Name**: `memestream-frontend`
-   - **Branch**: `main` or your preferred branch
-   - **Root Directory**: `frontend`
-   - **Build Command**: `npm run build`
-   - **Publish Directory**: `dist`
-
-3. **Alternative: Web Service for Frontend**:
-   If you prefer using Docker (recommended for consistency):
-   - Create a "Web Service" instead
-   - **Root Directory**: `frontend`
-   - **Runtime**: `Docker`
-   - **Dockerfile Path**: `frontend/Dockerfile`
-4. **Environment Variables for Frontend**:
-   ```bash
-   # Backend API URL (use your actual backend URL from step 1)
-   VITE_API_BASE_URL=https://your-backend-app.onrender.com/api
-   ```
-
-## Post-Deployment Configuration
-
-1. **Update Backend CORS**:
-
-   - After frontend deployment, update the `FRONTEND_URL` environment variable in your backend service
-   - Use the actual frontend URL: `https://your-frontend-app.onrender.com`
-
-2. **Database Migrations**:
-
-   - The application should run Entity Framework migrations automatically on startup
-   - If not, you can run them manually through Render's shell access
-
-3. **Test the Application**:
-   - Visit your frontend URL
-   - Try registering a new user
-   - Test the meme detection feature
-   - Verify email functionality
-
-## File Structure for Deployment
-
-Your repository should have this structure:
-
-```
-MemeStream/
-├── MemeStreamApi/
-│   ├── Dockerfile
-│   ├── .dockerignore
-│   ├── MemeStreamApi.csproj
-│   └── ... (other backend files)
-├── frontend/
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   ├── .dockerignore
-│   ├── package.json
-│   └── ... (other frontend files)
-└── docker-compose.yml (for local testing)
+```text
+Host=<host>;Port=5432;Database=<database>;Username=<username>;Password=<password>;SSL Mode=Require
 ```
 
-## Security Considerations
+## 2. Deploy the API
 
-1. **Environment Variables**: Never commit sensitive environment variables to Git
-2. **JWT Key**: Use a strong, unique JWT key for production
-3. **Database**: Ensure your Exonhost database has proper security settings
-4. **CORS**: Configure CORS properly to only allow your frontend domain
+Create a Render Web Service connected to this repository:
 
-## Troubleshooting
+- Root Directory: `MemeStreamApi`
+- Runtime: Docker
+- Dockerfile Path: `./Dockerfile`
+- Health Check Path: `/health`
 
-1. **Build Failures**:
+Set these environment variables in Render:
 
-   - Check Render build logs
-   - Ensure Dockerfile paths are correct
-   - Verify environment variables are set
+| Key | Value |
+| --- | --- |
+| `ASPNETCORE_ENVIRONMENT` | `Production` |
+| `ConnectionStrings__MemeStreamDb` | Your production Npgsql connection string |
+| `Jwt__Key` | Your private random signing key (at least 32 characters) |
+| `Jwt__Issuer` | Your API's public HTTPS URL |
+| `Jwt__Audience` | Your frontend's public HTTPS URL |
+| `FRONTEND_URL` | Your frontend's public HTTPS URL |
+| `GEMINI_API_KEY` | Optional; required for Gemini-powered detection |
+| `MODEL_NAME` | `gemini-1.5-flash` |
+| `SENDER_NAME` | Optional; required for email features |
+| `SENDER_EMAIL` | Optional; required for email features |
+| `SMTP_SERVER` | Optional; required for email features |
+| `SMTP_PORT` | Optional; typically `587` |
+| `SMTP_USERNAME` | Optional; required for email features |
+| `SMTP_PASSWORD` | Optional; required for email features |
 
-2. **Database Connection Issues**:
+Use your own values for optional integrations, or leave them unset until you are ready to test those features.
 
-   - Verify Exonhost connection details
-   - Check if SSL is required
-   - Ensure database server is accessible
+## 3. Deploy the frontend
 
-3. **CORS Errors**:
-   - Update `FRONTEND_URL` environment variable in backend
-   - Check that both services are deployed and accessible
+Create a Render Static Site:
 
-## Cost Optimization
+- Root Directory: `frontend`
+- Build Command: `npm ci && npm run build`
+- Publish Directory: `dist`
 
-1. **Render Free Tier**: You can start with free tier for both services
-2. **Database**: Consider Exonhost pricing plans
-3. **Auto-Sleep**: Free tier services sleep after inactivity
+Set this build environment variable to the API's public HTTPS URL:
 
-## Monitoring
+```text
+VITE_API_BASE_URL=https://<your-api-host>/api
+```
 
-1. **Render Metrics**: Monitor service health and performance
-2. **Database Monitoring**: Use Exonhost monitoring tools
-3. **Application Logs**: Check Render logs for any issues
+The frontend URL is compiled into the static build, so redeploy after changing it.
 
-## Backup Strategy
+## 4. Verify the deployment
 
-1. **Database Backups**: Set up automated backups on Exonhost
-2. **Code Backups**: Ensure your GitHub repository is properly maintained
-3. **Environment Variables**: Document all environment variables securely
+1. Check the API logs for successful database migrations. The API stops starting if a migration fails.
+2. Visit `https://<your-api-host>/health`.
+3. Visit the frontend and test registration, login, and a basic post.
+4. Configure and test Gemini and email features separately.
+
+## Security and operations
+
+- Never put secrets in tracked files, GitHub Actions logs, frontend variables, or screenshots.
+- Rotate any credential that has ever been committed if it was real.
+- Use a separate production database and enable provider backups.
+- Restrict CORS to the exact deployed frontend URL using `FRONTEND_URL`.
+- Uploaded files may require durable external storage; verify the app's upload configuration before relying on local container storage.

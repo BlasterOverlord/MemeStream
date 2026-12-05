@@ -8,10 +8,8 @@ yarn-error.log*
 dist/
 .cache/
 
-# Environment files (but keep .env.production for Docker build)
-.env.local
-.env.development.local
-.env.test.local
+# Environment files
+.env*
 
 # IDE and editor files
 .vscode/

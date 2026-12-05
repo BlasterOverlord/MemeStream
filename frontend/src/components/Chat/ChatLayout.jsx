@@ -909,6 +909,7 @@ conn.on("ReceiveReaction", (reactionData) => {
             reactions={reactions}
             readMap={readMap}
             connectionError={connectionError}
+            onClearConnectionError={() => setConnectionError("")}
             messagesEndRef={messagesEndRef}
             chatContainerRef={chatContainerRef}
             onToggleGroupManagement={toggleGroupManagement}

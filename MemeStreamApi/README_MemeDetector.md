@@ -133,7 +133,7 @@ Content-Type: application/json
 
 ### Prerequisites
 
-- .NET 9.0 or later
+- .NET 10 SDK
 - Google Gemini API key
 
 ### Environment Variables

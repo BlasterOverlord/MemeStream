@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState } from "react";
 import ModernMessageList from "./ModernMessageList";
 import ModernMessageInput from "./ModernMessageInput";
 
@@ -12,6 +12,7 @@ const ModernChatWindow = ({
   reactions,
   readMap,
   connectionError,
+  onClearConnectionError,
   typingUsers,
   onlineUsers,
   userPresence,
@@ -36,28 +37,6 @@ const ModernChatWindow = ({
   const [showMessageOptions, setShowMessageOptions] = useState(null);
   const [showChatInfo, setShowChatInfo] = useState(false);
   const [mediaPreview, setMediaPreview] = useState(null);
-
-      }, 1000);
-    } else {
-      if (recordingIntervalRef.current) {
-        clearInterval(recordingIntervalRef.current);
-        recordingIntervalRef.current = null;
-      }
-      setRecordingTime(0);
-    }
-
-    return () => {
-      if (recordingIntervalRef.current) {
-        clearInterval(recordingIntervalRef.current);
-      }
-    };
-  }, [isRecording]);
-
-  const formatRecordingTime = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
 
   const getTypingText = () => {
     const typingUsersList = Object.entries(typingUsers)
@@ -646,7 +625,9 @@ const ModernChatWindow = ({
             <span className="error-icon">⚠️</span>
             <span>{connectionError}</span>
           </div>
-          <button className="close-error" onClick={() => {}}>×</button>
+          {onClearConnectionError && (
+            <button className="close-error" onClick={onClearConnectionError}>×</button>
+          )}
         </div>
       )}
 
@@ -677,6 +658,7 @@ const ModernChatWindow = ({
         onPin={onPin}
         onEdit={onEdit}
         onDelete={onDelete}
+        pinnedMessages={pinnedMessages}
         showMessageOptions={showMessageOptions}
         setShowMessageOptions={setShowMessageOptions}
       />
@@ -717,11 +699,7 @@ const ModernChatWindow = ({
         onFileUpload={onFileUpload}
         onEmojiToggle={onEmojiToggle}
         onCancelReply={onCancelReply}
-        isRecording={isRecording}
-        setIsRecording={setIsRecording}
       />
-
-      )}
     </div>
   );
 };

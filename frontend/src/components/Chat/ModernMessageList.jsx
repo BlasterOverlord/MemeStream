@@ -10,6 +10,7 @@ const ModernMessageList = ({
   messagesEndRef,
   chatType,
   currentChat,
+  pinnedMessages = [],
   theme,
   isDark,
   onReaction,
@@ -630,7 +631,7 @@ const ModernMessageList = ({
         const previousMessage = index > 0 ? chatLog[index - 1] : null;
         const isGrouped = shouldGroupMessage(message, previousMessage, index);
         const groupedReactions = getGroupedReactions(message.id);
-        const isPinned = pinnedMessages && pinnedMessages.includes(message.id);
+        const isPinned = pinnedMessages.includes(message.id);
 
         return (
           <div

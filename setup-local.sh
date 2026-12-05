@@ -4,45 +4,32 @@
 
 echo "🚀 Setting up MemeStream for local development..."
 
-# Check if Docker is installed
+# Check if Docker Compose is installed
 if ! command -v docker &> /dev/null; then
-    echo "❌ Docker is not installed. Please install Docker Desktop first."
+    echo "Docker Desktop is required. Install and start Docker Desktop first."
     exit 1
 fi
 
-# Check if Docker Compose is available
-if ! command -v docker-compose &> /dev/null && ! docker compose version &> /dev/null; then
-    echo "❌ Docker Compose is not available. Please install Docker Compose."
+if ! docker compose version &> /dev/null; then
+    echo "Docker Compose is unavailable. Update Docker Desktop."
     exit 1
 fi
 
-echo "✅ Docker is installed"
-
-# Create .env file if it doesn't exist
-if [ ! -f "MemeStreamApi/.env" ]; then
-    echo "📝 Creating .env file from template..."
-    cp MemeStreamApi/.env.production MemeStreamApi/.env
-    echo "⚠️  Please update the .env file with your actual credentials!"
+if [ ! -f ".env" ]; then
+    cp .env.example .env
+    echo "Created .env from .env.example. Set POSTGRES_PASSWORD and JWT_KEY, then run this script again."
+    exit 1
 fi
 
-# Build and start services
-echo "🔨 Building and starting services..."
-docker-compose up --build -d
-
-echo "⏳ Waiting for services to be ready..."
-sleep 30
-
-# Check if services are running
-if docker-compose ps | grep -q "Up"; then
-    echo "✅ Services are running!"
-    echo ""
-    echo "🌐 Access your application:"
-    echo "   Frontend: http://localhost:5173"
-    echo "   Backend:  http://localhost:5216"
-    echo "   API Docs: http://localhost:5216/swagger"
-    echo ""
-    echo "📊 Monitor logs with: docker-compose logs -f"
-    echo "🛑 Stop services with: docker-compose down"
-else
-    echo "❌ Some services failed to start. Check logs with: docker-compose logs"
+if grep -qi "REPLACE_WITH" .env; then
+    echo "Replace all REPLACE_WITH placeholders in .env before starting."
+    exit 1
 fi
+
+docker compose up --build -d || exit 1
+
+echo "Services started. Check with: docker compose ps"
+echo "Frontend: http://localhost:5173"
+echo "API docs: http://localhost:5216/swagger"
+echo "Logs: docker compose logs -f backend"
+echo "Stop: docker compose down"

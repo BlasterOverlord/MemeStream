@@ -34,7 +34,7 @@ MemeStream is a comprehensive social media platform specifically designed for me
 
 ## 🛠️ Tech Stack
 
-### Backend (.NET 9)
+### Backend (.NET 10)
 - **Framework**: ASP.NET Core Web API
 - **Database**: PostgreSQL with Entity Framework Core
 - **Authentication**: JWT Bearer tokens with BCrypt password hashing
@@ -62,18 +62,18 @@ MemeStream is a comprehensive social media platform specifically designed for me
 ### DevOps & Deployment
 - **Containerization**: Docker containers for both frontend and backend
 - **Orchestration**: Docker Compose for local development
-- **Cloud Deployment**: Render.com with PostgreSQL on Exonhost
+- **Cloud Deployment**: Render.com with managed PostgreSQL
 - **CI/CD**: Automated deployments from GitHub
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- [.NET 9 SDK](https://dotnet.microsoft.com/download)
-- [Node.js 18+](https://nodejs.org/)
-- [PostgreSQL 15+](https://www.postgresql.org/)
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- [Node.js 22+](https://nodejs.org/)
+- [PostgreSQL 15+](https://www.postgresql.org/) (or a hosted PostgreSQL database)
 - [Docker](https://www.docker.com/) (optional)
 
-### 🐳 Docker Setup (Recommended)
+### 🐳 Docker Compose Setup (Optional)
 
 1. **Clone the repository**
    ```bash
@@ -81,12 +81,18 @@ MemeStream is a comprehensive social media platform specifically designed for me
    cd MemeStream
    ```
 
-2. **Start with Docker Compose**
+2. **Create your local Compose environment file**
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+   Edit `.env` and replace the local database password and JWT key placeholders. Do not commit `.env`.
+
+3. **Start with Docker Compose**
    ```bash
-   docker-compose up -d
+   docker compose up --build
    ```
 
-3. **Access the application**
+4. **Access the application**
    - Frontend: http://localhost:5173
    - Backend API: http://localhost:5216
    - Swagger UI: http://localhost:5216/swagger
@@ -96,15 +102,17 @@ MemeStream is a comprehensive social media platform specifically designed for me
 #### Backend Setup
 ```bash
 cd MemeStreamApi
+copy .env.example .env
+# Edit .env with a PostgreSQL connection string and a private JWT key.
 dotnet restore
-dotnet ef database update
 dotnet run
 ```
+The API applies EF Core migrations when it starts. Use a local PostgreSQL instance or a separate development database.
 
 #### Frontend Setup
 ```bash
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
@@ -112,13 +120,15 @@ npm run dev
 
 #### Backend (.env in MemeStreamApi/)
 ```env
-ConnectionStrings__MemeStreamDb=Host=localhost;Port=5432;Database=MemeStream;Username=postgres;Password=password
-Jwt__Key=your-super-secret-jwt-key-here
+ConnectionStrings__MemeStreamDb=Host=localhost;Port=5432;Database=MemeStream;Username=postgres;Password=your-local-password
+Jwt__Key=replace-with-a-private-random-value-at-least-32-characters
 Jwt__Issuer=http://localhost:5216
 Jwt__Audience=http://localhost:5173
-GEMINI_API_KEY=your-gemini-api-key
+GEMINI_API_KEY=
 FRONTEND_URL=http://localhost:5173
+ASPNETCORE_ENVIRONMENT=Development
 ```
+See `MemeStreamApi/.env.example` for the optional email settings. Keep actual credentials out of Git.
 
 #### Frontend (.env in frontend/)
 ```env
@@ -287,23 +297,17 @@ Seamless real-time interactions across the platform:
 ### Backend Testing
 ```bash
 cd MemeStreamApi
-dotnet test
+dotnet build
 ```
 
 ### Frontend Testing
 ```bash
 cd frontend
-npm run test
+npm run lint
+npm run build
 ```
 
-### Integration Testing
-```bash
-# Start all services
-docker-compose up -d
-
-# Run integration tests
-npm run test:integration
-```
+There are currently no automated test projects or frontend test script. Smoke-test registration, login, posting, and other configured features in the running app.
 
 ## 📝 Contributing
 
@@ -325,20 +329,13 @@ npm run test:integration
 See detailed [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md) for step-by-step instructions.
 
 Quick deployment checklist:
-1. Set up PostgreSQL database (Exonhost)
+1. Set up a managed PostgreSQL database
 2. Deploy backend API to Render
 3. Deploy frontend to Render
 4. Configure environment variables
 5. Test all functionality
 
-### Docker Production
-```bash
-# Production build
-docker-compose -f docker-compose.prod.yml up -d
-
-# With custom environment
-docker-compose --env-file .env.production up -d
-```
+Use Docker Compose for local development. For production deployment, follow [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
 
 ## 📈 Monitoring & Analytics
 

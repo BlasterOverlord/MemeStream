@@ -27,4 +27,10 @@ export default defineConfig([
       "react-hooks/exhaustive-deps": "off"
     },
   },
+  {
+    files: ['context/*Context.jsx'],
+    rules: {
+      'react-refresh/only-export-components': 'off',
+    },
+  },
 ])

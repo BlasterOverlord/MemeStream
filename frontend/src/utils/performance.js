@@ -1,4 +1,5 @@
 // Performance utilities for the MemeStream application
+import { lazy } from 'react';
 
 // Debounce function for search inputs and API calls
 export const debounce = (func, wait) => {
@@ -63,7 +64,7 @@ export const deepEqual = (a, b) => {
 
 // Lazy component loader
 export const lazyWithDelay = (importFunc, delay = 0) => {
-  return React.lazy(() => 
+  return lazy(() =>
     Promise.all([
       importFunc(),
       new Promise(resolve => setTimeout(resolve, delay))

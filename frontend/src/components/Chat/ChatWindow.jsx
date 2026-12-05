@@ -14,6 +14,7 @@ const ChatWindow = ({
   reactions,
   readMap,
   connectionError,
+  onClearConnectionError,
   messagesEndRef,
   chatContainerRef,
   onToggleGroupManagement,
@@ -55,9 +56,11 @@ const ChatWindow = ({
         <div className="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4">
           <div className="flex justify-between items-center">
             <p className="text-sm">{connectionError}</p>
-            <button onClick={() => setConnectionError("")} className="text-yellow-700 hover:text-yellow-900">
-              ×
-            </button>
+            {onClearConnectionError && (
+              <button onClick={onClearConnectionError} className="text-yellow-700 hover:text-yellow-900">
+                ×
+              </button>
+            )}
           </div>
         </div>
       )}

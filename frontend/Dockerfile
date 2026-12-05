@@ -1,5 +1,5 @@
 # Multi-stage build for React + Vite application
-FROM node:20-alpine AS builder
+FROM node:24-alpine AS builder
 
 # Set working directory
 WORKDIR /app
@@ -13,16 +13,8 @@ ENV npm_config_target_arch=x64
 ENV npm_config_target_libc=musl
 
 # Copy package files first for better caching
-COPY package.json package-lock.json* ./
-
-# Clean install with proper handling of optional dependencies
-RUN npm cache clean --force
-RUN npm install --verbose --no-audit --no-fund
-
-# Manually install Rollup binary for Alpine Linux
-RUN npm install @rollup/rollup-linux-x64-musl --save-optional --no-save || \
-    npm install @rollup/rollup-linux-x64-gnu --save-optional --no-save || \
-    echo "Rollup binary installation failed, continuing with fallback"
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
 
 # Copy all source code
 COPY . .

@@ -550,6 +550,7 @@ const EnhancedModernChatLayout = () => {
           reactions={reactions}
           readMap={readMap}
           connectionError={connectionError}
+          onClearConnectionError={() => setConnectionError("")}
           typingUsers={typingUsers}
           onlineUsers={onlineUsers}
           userPresence={userPresence}

@@ -7,6 +7,7 @@ services:
     rootDir: MemeStreamApi
     dockerfilePath: ./Dockerfile
     region: oregon
+    healthCheckPath: /health
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
@@ -40,13 +41,11 @@ services:
   # Frontend Service
   - type: web
     name: memestream-frontend
-    runtime: docker
-    plan: free
+    runtime: static
     rootDir: frontend
-    dockerfilePath: ./Dockerfile
     region: oregon
-    buildCommand: ""
-    dockerContext: ./frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./dist
     envVars:
       - key: VITE_API_BASE_URL
         sync: false # Will be your backend URL + /api

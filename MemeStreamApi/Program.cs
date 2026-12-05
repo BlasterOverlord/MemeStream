@@ -4,14 +4,31 @@ using DotNetEnv;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 using MemeStreamApi.services;
 using MemeStreamApi.hubs;
 using Microsoft.AspNetCore.SignalR;
 
 Env.Load();
 var builder = WebApplication.CreateBuilder(args);
-var key = Env.GetString("Jwt__Key");
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? throw new InvalidOperationException("Missing required setting Jwt__Key.");
+var jwtIssuer = builder.Configuration["Jwt:Issuer"]
+    ?? throw new InvalidOperationException("Missing required setting Jwt__Issuer.");
+var jwtAudience = builder.Configuration["Jwt:Audience"]
+    ?? throw new InvalidOperationException("Missing required setting Jwt__Audience.");
+var connectionString = builder.Configuration.GetConnectionString("MemeStreamDb");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException("Missing required connection string ConnectionStrings__MemeStreamDb.");
+}
+
+if (jwtKey.Length < 32 || jwtKey.Contains("replace", StringComparison.OrdinalIgnoreCase))
+{
+    throw new InvalidOperationException("Jwt__Key must be a private random value of at least 32 characters.");
+}
+
+var frontendUrl = builder.Configuration["FRONTEND_URL"] ?? "http://localhost:5173";
 // Add services to the container.
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
 builder.Services.AddAuthentication(options =>
@@ -27,9 +44,9 @@ builder.Services.AddAuthentication(options =>
         ValidateAudience = true,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        ValidIssuer = Env.GetString("Jwt__Issuer"),
-        ValidAudience = Env.GetString("Jwt__Audience"),
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key))
+        ValidIssuer = jwtIssuer,
+        ValidAudience = jwtAudience,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
     };
     options.Events = new JwtBearerEvents
     {
@@ -64,25 +81,15 @@ builder.Services.AddSwaggerGen(c =>
         Description = "JWT Authorization header using the Bearer scheme. Enter 'Bearer' [space] and then your token in the text input below.",
         Name = "Authorization",
         In = ParameterLocation.Header,
-        Type = SecuritySchemeType.ApiKey,
+        Type = SecuritySchemeType.Http,
         Scheme = "Bearer",
         BearerFormat = "JWT"
     });
 
     // Apply the JWT Bearer authentication globally to all operations
-    c.AddSecurityRequirement(new OpenApiSecurityRequirement
+    c.AddSecurityRequirement(document => new OpenApiSecurityRequirement
     {
-        {
-            new OpenApiSecurityScheme
-            {
-                Reference = new OpenApiReference
-                {
-                    Type = ReferenceType.SecurityScheme,
-                    Id = "Bearer"
-                }
-            },
-            new string[] {}
-        }
+        [new OpenApiSecuritySchemeReference("Bearer", document)] = []
     });
 });
 // Add response compression
@@ -110,7 +117,7 @@ builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompre
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
 builder.Services.AddDbContext<MemeStreamDbContext>(options =>
-    options.UseNpgsql(builder.Configuration.GetConnectionString("MemeStreamDb")));
+    options.UseNpgsql(connectionString));
 
 // Register meme detection service
 builder.Services.AddScoped<IMemeDetectionService, MemeDetectionService>();
@@ -130,22 +137,12 @@ builder.Services.AddSingleton<IUserIdProvider, UserIdProvider>();
 
 builder.Services.AddCors(options =>
 {
-    var frontendUrl = Env.GetString("FRONTEND_URL") ?? "http://localhost:5173";
     options.AddPolicy("AllowFrontend",
         policy => policy
             .WithOrigins(frontendUrl, "http://localhost:5173") // Production and development URLs
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .AllowCredentials()
-            .SetIsOriginAllowed(origin => 
-            {
-                // Allow localhost and your production domain for development and production
-                return origin == frontendUrl || 
-                       origin == "http://localhost:5173" ||
-                       origin.StartsWith("https://memestream") || // Allow any memestream subdomain
-                       origin.StartsWith("http://localhost:") ||  // Allow any localhost port
-                       origin.StartsWith("https://localhost:");   // Allow https localhost
-            }));
+            .AllowCredentials());
 });
 var app = builder.Build();
 
@@ -153,16 +150,8 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<MemeStreamDbContext>();
-    try
-    {
-        dbContext.Database.Migrate();
-        Console.WriteLine("Database migrations applied successfully.");
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine($"Error applying migrations: {ex.Message}");
-        // Don't throw - let the app start even if migrations fail
-    }
+    dbContext.Database.Migrate();
+    app.Logger.LogInformation("Database migrations applied successfully.");
 }
 
 app.UseCors("AllowFrontend");

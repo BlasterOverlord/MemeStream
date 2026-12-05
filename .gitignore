@@ -3,7 +3,11 @@ MemeStreamApi/bin/
 MemeStreamApi/obj/
 
 # Ignore user secrets and environment files
-MemeStreamApi/.env
+.env
+.env.*
+**/.env
+**/.env.*
+!**/.env.example
 
 # Ignore sensitive config files
 MemeStreamApi/appsettings.Development.json
