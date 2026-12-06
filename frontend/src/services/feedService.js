@@ -60,13 +60,10 @@ export const feedService = {
     }
   },
 
-  // Check if content is meme (before posting)
-  checkMemeContent: async (content) => {
+  // Check content before creating or editing a post
+  checkMemeContent: async (postData) => {
     try {
-      const response = await api.post("/Post/check-meme", {
-        content,
-        image: "",
-      });
+      const response = await api.post("/Post/check-meme", postData);
       return {
         success: true,
         data: response.data,

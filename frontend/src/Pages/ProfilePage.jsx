@@ -13,7 +13,6 @@ import {
   FaUserEdit,
   FaClipboardList,
   FaUserCircle,
-  FaUserFriends,
   FaLaugh,
   FaTrophy,
 } from "react-icons/fa";
@@ -271,12 +270,6 @@ export const ProfilePage = () => {
                 label="About"
                 isActive={activeTab === "about"}
                 onClick={() => setActiveTab("about")}
-              />
-              <TabButton
-                icon={<FaUserFriends />}
-                label="Friends"
-                isActive={activeTab === "friends"}
-                onClick={() => setActiveTab("friends")}
               />
               <TabButton
                 icon={<FaTrophy />}
