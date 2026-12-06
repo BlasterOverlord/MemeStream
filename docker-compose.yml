@@ -25,13 +25,10 @@ services:
       Jwt__Issuer: http://localhost:5216
       Jwt__Audience: http://localhost:5173
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      MODEL_NAME: ${MODEL_NAME:-gemini-1.5-flash}
+      MODEL_NAME: ${MODEL_NAME:-gemini-3.5-flash-lite}
       SENDER_NAME: ${SENDER_NAME:-MemeStream}
       SENDER_EMAIL: ${SENDER_EMAIL:-}
-      SMTP_SERVER: ${SMTP_SERVER:-smtp.gmail.com}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      BREVO_API_KEY: ${BREVO_API_KEY:-}
       FRONTEND_URL: http://localhost:5173
       ASPNETCORE_ENVIRONMENT: Development
     ports:

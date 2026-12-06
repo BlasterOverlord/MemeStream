@@ -8,18 +8,14 @@ This document explains how Cloudinary is integrated into MemeStream for image up
 Make sure your `frontend/.env` file contains:
 ```env
 VITE_CLOUDINARY_CLOUD_NAME=your_cloud_name
-# Recommended: unsigned upload preset
 VITE_CLOUDINARY_UPLOAD_PRESET=your_unsigned_upload_preset
-# Alternative (only if using signed uploads instead of an unsigned preset):
-# VITE_CLOUDINARY_API_KEY=your_api_key
-# VITE_CLOUDINARY_API_SECRET=your_api_secret
 ```
 
 ## Upload Modes Supported
 
-[cloudinary.js](src/utils/cloudinary.js) supports two modes:
-1. **Unsigned Upload Preset (Recommended):** Set `VITE_CLOUDINARY_CLOUD_NAME` and `VITE_CLOUDINARY_UPLOAD_PRESET` in `frontend/.env` (keeps your API secret out of the browser).
-2. **Signed Uploads (Fallback):** Set `VITE_CLOUDINARY_CLOUD_NAME`, `VITE_CLOUDINARY_API_KEY`, and `VITE_CLOUDINARY_API_SECRET` if you don't want to configure an upload preset (only recommended for local testing, since `VITE_*` variables are bundled into client-side code).
+[cloudinary.js](src/utils/cloudinary.js) uses an unsigned upload preset when `VITE_CLOUDINARY_UPLOAD_PRESET` is set. Configure upload restrictions in Cloudinary.
+
+The helper also contains a signed-upload fallback that reads `VITE_CLOUDINARY_API_SECRET` in the browser. Do not configure this fallback: Vite bundles `VITE_*` values into public client code. Secure signed uploads require signing on a trusted server, which this project does not currently provide.
 
 ## Components
 
@@ -67,8 +63,8 @@ Contains helper functions:
 
 ## Security Notes
 
-1. **API Secret**: Never expose the API secret in frontend code. It's included in .env for reference but should be used server-side only.
-2. **Upload Preset**: Use unsigned upload presets for client-side uploads.
+1. **API Secret**: Never put it in `frontend/.env`, source code, or any `VITE_*` variable.
+2. **Upload Preset**: Use a restricted unsigned upload preset for the current client-side upload flow.
 3. **File Validation**: Always validate files before upload (type, size, etc.).
 4. **Transformation**: Apply transformations to optimize images automatically.
 

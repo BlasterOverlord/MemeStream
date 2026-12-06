@@ -81,7 +81,7 @@ User Input → Detection Mode Selection → API Routing
 5. **Meme Template Recognition**: Identify known meme formats
 
 #### Combined Analysis Process:
-1. **Individual Analysis**: Run both text and image analysis
+1. **Individual Analysis**: Run text and image analysis sequentially
 2. **Correlation Analysis**: Evaluate text-image relationship
 3. **Synergy Scoring**: Calculate combined meme potential
 4. **Unified Results**: Merge findings into comprehensive assessment
@@ -115,10 +115,10 @@ The system generates structured results including:
 ## Quality Assurance Features
 
 ### API Key Management & Resilience
-- **Multi-Key Support**: Up to 20 Gemini API keys for load distribution
-- **Automatic Rotation**: Switches keys on rate limits
-- **Retry Logic**: Exponential backoff for failed requests
-- **Error Handling**: Graceful degradation on API failures
+- **Multi-Key Support**: Reads up to 20 Gemini API keys for rate-limit retries
+- **Automatic Rotation**: Tries another configured key after a rate-limit response
+- **Retry Logic**: Exponential backoff for retryable failures
+- **Error Handling**: Returns an analysis error when the API call cannot complete
 
 ### Content Validation Pipeline
 1. **Pre-Analysis Validation**: Ensure content exists before processing
@@ -151,10 +151,10 @@ The system generates structured results including:
 - **Base URL**: `/api/MemeDetector/`
 - **Authentication**: JWT token-based for post integration
 - **Response Format**: Standardized JSON with success/error handling
-- **Rate Limiting**: Managed through API key rotation
+- **Rate Limiting**: Provider quotas are handled with retries and key rotation; the API does not implement a separate request throttle
 
 ### AI Model Configuration
-- **Model**: Google Gemini 1.5 Flash
+- **Model**: Google Gemini 3.5 Flash Lite (`MODEL_NAME`, default)
 - **Temperature**: 0.3 (consistent, focused responses)
 - **Max Tokens**: 2048
 - **Top-K**: 40, Top-P: 0.95
@@ -176,7 +176,7 @@ The system generates structured results including:
 ### Post System Integration (`PostController.cs:33-101`)
 - **Mandatory Validation**: All posts must pass meme detection
 - **Error Handling**: Specific error messages for non-meme content
-- **Analysis Metadata**: Detection mode and results stored with posts
+- **Approval Cache**: A successful vibe check is cached for 10 minutes for the signed-in user and exact text/image; analysis metadata is not saved with the post
 
 ### Frontend Integration
 - **Real-time Validation**: Immediate feedback during content creation
@@ -199,28 +199,26 @@ The system generates structured results including:
 ## Performance Considerations
 
 ### Optimization Features:
-- **Parallel API Calls**: Simultaneous text and image analysis for combined mode
-- **Caching**: No current caching (future enhancement opportunity)
-- **Image Processing**: Efficient base64 conversion and compression
-- **Response Times**: Typical analysis completes in 2-5 seconds
+- **Combined Analysis**: Text and image analysis run sequentially
+- **Caching**: A successful post approval is cached for 10 minutes; general analysis responses are not cached
+- **Image Processing**: Cloudinary image URLs are resized before download and converted to base64
 
 ### Monitoring & Logging:
 - **Request Tracking**: API key usage and rotation logging
 - **Error Monitoring**: Detailed exception logging with stack traces
-- **Performance Metrics**: Response time tracking for optimization
 
 ## Security & Privacy
 
 ### Data Handling:
-- **No Data Storage**: Analysis results not permanently stored
+- **Analysis Results**: Returned to the caller; not stored as separate analysis records
 - **API Key Security**: Environment variable-based key management
 - **Image Processing**: Temporary base64 conversion, no local storage
 - **User Content**: Analyzed content sent to Google Gemini (per ToS)
 
 ### Access Control:
 - **Authentication Required**: JWT tokens for post creation endpoints
-- **Rate Limiting**: Inherent through API key management
-- **Input Validation**: Sanitization of text and URL inputs
+- **Provider Quotas**: Rate-limit responses trigger retry and key rotation; no application-wide request throttle is configured
+- **Input Validation**: Required analysis inputs are checked by the API
 
 ## Future Enhancement Opportunities
 

@@ -30,7 +30,7 @@ namespace MemeStreamApi.services
             _httpClient.Timeout = TimeSpan.FromSeconds(25);
             _apiKeys = LoadApiKeys();
             var configuredModel = Environment.GetEnvironmentVariable("MODEL_NAME")?.Trim();
-            _modelName = string.IsNullOrEmpty(configuredModel) ? "gemini-3.8-flash" : configuredModel;
+            _modelName = string.IsNullOrEmpty(configuredModel) ? "gemini-3.5-flash-lite" : configuredModel;
         }
 
         private List<string> LoadApiKeys()

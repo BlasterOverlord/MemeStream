@@ -1,76 +1,21 @@
-# Meme Detection Feature Implementation
+# Meme Detection Posting Flow
 
-## What was implemented:
+The post composer checks content before enabling post submission. The API also validates content during post creation when a matching approval from the check endpoint is not cached.
 
-### Backend Changes:
+## Flow
 
-1. **Modified PostController.cs**:
+1. The user submits text, an image URL, or both to `POST /api/Post/check-meme`.
+2. The API runs text, image, or combined Gemini analysis.
+3. If the result is a meme, the API returns `isMeme: true` and `canPost: true`, and caches approval for that user and exact content for 10 minutes.
+4. The frontend enables submission only when the check result is approved.
+5. `POST /api/Post/create` uses the matching cached approval or runs detection again. Non-meme content is rejected.
 
-   - Added `IMemeDetectionService` dependency injection
-   - Modified `CreatePost` method to be async and perform meme detection before creating posts
-   - Added new endpoint `POST /api/Post/check-meme` to check if content is a meme
-   - If content is detected as a meme, the post creation is blocked
+The approval cache is specific to the authenticated user and a hash of the submitted text and image, so changed content requires a new check.
 
-2. **Backend Flow**:
-   - User content is analyzed using the existing meme detection algorithm (Gemini AI)
-   - If content is NOT detected as a meme, post creation is blocked
-   - Only meme content is allowed to be posted
+## Test locally
 
-### Frontend Changes:
-
-1. **Modified Post.jsx**:
-   - Added meme detection check button
-   - Added state management for meme check results
-   - Added detailed analysis display (meme probability, humor score, sentiment, etc.)
-   - Submit button is only enabled after meme check and if content is not a meme
-   - Clear user feedback showing whether content can be posted or not
-
-## How it works:
-
-1. User types content in the post form
-2. User clicks "Check for Memes" button
-3. Frontend calls `/api/Post/check-meme` endpoint
-4. Backend analyzes content using Gemini AI through MemeDetectionService
-5. Results are displayed to user:
-   - ✅ Content is a meme (can post)
-   - ❌ Content is not a meme (blocked)
-6. User can only submit post if content is detected as a meme
-7. Even if user tries to bypass frontend, backend will block non-meme content during post creation
-
-## API Endpoints:
-
-- `POST /api/Post/check-meme` - Check if content is a meme (returns analysis)
-- `POST /api/Post/create` - Create post (now includes meme detection validation)
-
-## Features added:
-
-- Real-time meme detection
-- Detailed analysis results (probability, humor score, sentiment, keywords, etc.)
-- User-friendly interface showing exactly why content is allowed/blocked
-- Double protection (frontend check + backend validation)
-- Seamless integration with existing post creation flow
-- **Meme-only policy**: Only meme content is allowed to be posted
-
-## To test:
-
-1. Make sure GEMINI_API_KEY environment variable is set
-2. Start the backend API
-3. Start the frontend
-4. Navigate to the post creation page
-5. Try posting regular content vs meme content
-6. Observe the meme detection results and post blocking behavior
-
-## Examples of content that should be ALLOWED:
-
-- "That's what she said lol"
-- "This is fine 🔥🐶"
-- "Big brain time"
-- "Stonks 📈"
-- Any popular internet memes or meme references
-
-## Examples of content that should be BLOCKED:
-
-- "Had a great day at work today"
-- "Looking forward to the weekend"
-- "Check out this beautiful sunset"
-- Regular personal updates and thoughts (non-meme content)
+1. Set `GEMINI_API_KEY` and, optionally, `MODEL_NAME` (`gemini-3.5-flash-lite` by default).
+2. Start the API and frontend using the [repository setup instructions](README.md).
+3. In the post composer, try text-only, image-only, and combined content.
+4. Verify that a positive check enables posting, a negative check does not, and edits to checked content require a new check.
+5. Verify the API rejects a create request for non-meme content even when the frontend is bypassed.

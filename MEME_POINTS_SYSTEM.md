@@ -20,7 +20,7 @@ The system awards points based on **unique user interactions** with your memes. 
 
 1. **Unique Users Only**: Only unique users count for each interaction type per post (prevents spam)
 2. **All Content Counts**: Every meme you've ever posted contributes to your total score
-3. **Real-Time Updates**: Your score updates automatically when people engage with your content
+3. **Automatic Updates**: Scores are recalculated when people engage with your content
 4. **Cumulative Scoring**: Your total score is the sum of points from all your posts
 
 ### Example Calculation
@@ -94,16 +94,16 @@ When viewing your profile, you'll see detailed analytics:
 
 The Comedy Leaderboard shows:
 - Top comedians on the platform
-- Real-time rankings
+- Rankings based on current scores (the leaderboard uses a 60-second cache)
 - Your position relative to others
 - Current point totals for top users
 
 ## 🔄 How Scores Update
 
 ### Automatic Updates
-- Scores recalculate automatically when users interact with your content
-- No manual action required from you
-- Updates happen in real-time
+- Reactions, shares, comments, and post deletions trigger score recalculation
+- No manual action is required
+- Leaderboard results are cached for up to 60 seconds; score changes invalidate that cache
 
 ### Retroactive Scoring
 - New interactions on old posts still count
@@ -137,18 +137,6 @@ Check the Leaderboard tab to see:
 - Top performers
 - Community standings
 
-## 🎲 Advanced Features
-
-### Comparative Analysis
-- Compare your performance with other users
-- See relative funniness levels
-- Analyze engagement patterns
-
-### Historical Tracking
-- Monitor your score progression over time
-- Identify your most successful content
-- Track improvement in comedy skills
-
 ## 🚀 Future Enhancements
 
 ### Planned Features
@@ -164,20 +152,20 @@ Check the Leaderboard tab to see:
 
 ## 💡 Frequently Asked Questions
 
-### Q: Can I lose points?
-**A:** No, points are only additive. Once earned, they remain part of your total score.
+### Q: Can my score decrease?
+**A:** Yes. Removing an interaction or deleting a post can reduce the score because it is calculated from current engagement.
 
 ### Q: Do deleted posts affect my score?
 **A:** Points from deleted posts are typically removed from your total score.
 
 ### Q: How often does the leaderboard update?
-**A:** The leaderboard updates in real-time as users earn new points.
+**A:** The leaderboard is cached for up to 60 seconds. A score update invalidates the cache.
 
 ### Q: Can I see who reacted to my posts?
 **A:** The system tracks unique interactions but may not display individual user details for privacy.
 
 ### Q: What happens if someone unreacts to my post?
-**A:** If supported by the platform, removing reactions would decrease your corresponding points.
+**A:** The interaction no longer contributes to the score after it is recalculated.
 
 ---
 
@@ -196,5 +184,5 @@ Your LaughScore represents more than points—it's a measure of how much happine
 
 ---
 
-*Last updated: September 2025*
+*Last updated: 2026-12-06*
 *For technical questions about the scoring system, contact the MemeStream development team.*

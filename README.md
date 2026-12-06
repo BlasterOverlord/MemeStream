@@ -2,12 +2,12 @@
 
 ![MemeStream Banner](MemeStreamApi/assets/MemeStream.png)
 
-MemeStream is a comprehensive social media platform specifically designed for meme enthusiasts. Built with modern web technologies, it combines the fun of meme sharing with sophisticated social features, AI-powered content detection, real-time messaging, and an innovative points-based comedy ranking system.
+MemeStream is a social platform for sharing memes, with friend and group messaging, notifications, Gemini-powered meme analysis, and a points-based comedy ranking system.
 
 ## ✨ Features
 
 ### 🎯 Core Social Features
-- **Smart Feed Algorithm** - AI-enhanced content distribution with friend prioritization and discovery
+- **Personalized Feed** - Score-based content distribution with friend prioritization and discovery
 - **Real-time Chat** - Individual and group messaging with SignalR
 - **Friend System** - Send/accept friend requests with comprehensive management
 - **Meme Detection** - AI-powered content validation using Google Gemini
@@ -16,7 +16,7 @@ MemeStream is a comprehensive social media platform specifically designed for me
 
 ### 🤖 AI & Intelligence
 - **Content Validation** - Automatic meme detection and quality scoring
-- **Smart Feed Curation** - Algorithm balances friend content with discovery
+- **Feed Curation** - Score-based algorithm balances friend content with discovery
 - **Engagement Analysis** - Sophisticated scoring system for comedy ranking
 - **Content Quality Signals** - Length optimization and media content bonuses
 
@@ -30,7 +30,6 @@ MemeStream is a comprehensive social media platform specifically designed for me
 - **LaughScore Points** - Earn points for reactions, shares, and comments
 - **Comedy Rankings** - 8-tier system from "Meme Newbie" to "Meme Legend"
 - **Leaderboards** - Platform-wide comedy rankings
-- **Achievement System** - Track your meme mastery progression
 
 ## 🛠️ Tech Stack
 
@@ -40,8 +39,8 @@ MemeStream is a comprehensive social media platform specifically designed for me
 - **Authentication**: JWT Bearer tokens with BCrypt password hashing
 - **Real-time**: SignalR for live messaging and notifications
 - **AI Integration**: Google Gemini API for meme detection
-- **Email**: MailKit/MimeKit for verification and notifications
-- **Architecture**: Clean architecture with controllers, services, and data layers
+- **Email**: Brevo API for verification and notifications
+- **Architecture**: ASP.NET Core API organized into controllers, services, and data layers
 
 ### Frontend (React 19)
 - **Framework**: React 19 with Vite build tool
@@ -77,7 +76,7 @@ MemeStream is a comprehensive social media platform specifically designed for me
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/MemeStream.git
+   git clone https://github.com/BlasterOverlord/MemeStream.git
    cd MemeStream
    ```
 
@@ -125,10 +124,11 @@ Jwt__Key=replace-with-a-private-random-value-at-least-32-characters
 Jwt__Issuer=http://localhost:5216
 Jwt__Audience=http://localhost:5173
 GEMINI_API_KEY=
+MODEL_NAME=gemini-3.5-flash-lite
 FRONTEND_URL=http://localhost:5173
 ASPNETCORE_ENVIRONMENT=Development
 ```
-See `MemeStreamApi/.env.example` for the optional email settings. Keep actual credentials out of Git.
+See `MemeStreamApi/.env.example` for the optional Brevo email settings (`BREVO_API_KEY`, `SENDER_EMAIL`, and `SENDER_NAME`). Keep actual credentials out of Git.
 
 #### Frontend (.env in frontend/)
 ```env
@@ -189,23 +189,22 @@ MemeStream/
 
 ## 🔥 Key Algorithms & Systems
 
-### 🧠 Enhanced Feed Algorithm (v4.0)
-- **Smart Scoring**: Balanced friend/discovery content with 45+ parameters
-- **Content Quality Signals**: Length optimization, media bonuses, peak hours
-- **Diversity Engine**: Prevents clustering with sophisticated interleaving
-- **Real-time Updates**: 25 posts per page with infinite scroll
-- **Seen Posts Tracking**: Smart refresh prioritizing unseen content
+### 🧠 Personalized Feed
+- **Scoring**: Balances friend content, recency, engagement, and discovery
+- **Diversity**: Mixes authors, shared posts, media, and engagement levels
+- **Pagination**: Loads up to 25 posts per page by default
+- **Seen Posts**: The frontend tracks seen posts locally and can prioritize unseen items
 
 ### 🤖 AI Meme Detection
 - **Google Gemini Integration**: Advanced content analysis
-- **Quality Scoring**: Humor assessment and appropriateness checking
-- **Content Validation**: Ensures platform standards compliance
+- **Analysis**: Meme classification, humor scoring, sentiment, and meme references
+- **Content Validation**: Provides analysis during meme posting
 - **Real-time Processing**: Instant feedback during post creation
 
 ### 🏆 LaughScore Points System
 - **Unique User Interactions**: Reactions (5pts), Shares (3pts), Comments (2pts)
 - **8-Tier Ranking System**: From "Meme Newbie" to "Meme Legend"
-- **Real-time Updates**: Instant score recalculation
+- **Score Updates**: Scores are recalculated after engagement changes
 - **Anti-Gaming Measures**: Spam prevention and authentic engagement
 
 ### 📱 Real-time Communication
@@ -221,7 +220,6 @@ MemeStream/
 - **CORS Protection**: Configured cross-origin resource sharing
 - **Input Validation**: Comprehensive data validation
 - **SQL Injection Protection**: Entity Framework parameterized queries
-- **Rate Limiting**: API endpoint protection (configurable)
 
 ## 📊 Performance Optimizations
 
@@ -235,7 +233,7 @@ MemeStream/
 ### Backend Optimizations
 - **Database Indexing**: Optimized query performance
 - **Connection Pooling**: Efficient database connections
-- **Caching Strategy**: Configurable response caching
+- **Caching**: In-memory cache for the LaughScore leaderboard
 - **Async Operations**: Non-blocking I/O operations
 - **Pagination**: Efficient data loading (25 posts/page)
 
@@ -253,8 +251,8 @@ MemeStream/
 - `GET /api/FriendRequest/get/friends` - Get friends list
 
 ### Real-time Features
-- `SignalR Hub: /notificationHub` - Live notifications
-- `SignalR Hub: /chatHub` - Real-time messaging
+- `SignalR Hub: /notificationhub` - Live notifications
+- `SignalR Hub: /chathub` - Real-time messaging
 
 ### AI Features
 - `POST /api/MemeDetector/analyze` - Content analysis
@@ -262,9 +260,9 @@ MemeStream/
 
 ## 🎯 Unique Features
 
-### 1. **Smart Content Distribution**
-Advanced algorithm balancing friend content with platform discovery, featuring:
-- Hourly time decay precision
+### 1. **Content Distribution**
+Score-based feed balancing friend content with platform discovery, using:
+- Recency and engagement scoring
 - Content quality signals
 - Media content bonuses
 - Peak hours optimization
@@ -274,16 +272,14 @@ Advanced algorithm balancing friend content with platform discovery, featuring:
 Comprehensive points system that measures and rewards humor:
 - Unique user interaction tracking
 - 8-tier comedy ranking system
-- Real-time leaderboards
-- Achievement progression
+- Comedy leaderboards
 - Community recognition
 
-### 3. **AI-Powered Quality Control**
-Google Gemini integration ensuring platform quality:
-- Automatic meme detection
-- Content appropriateness scoring
-- Real-time validation feedback
-- Quality assurance automation
+### 3. **AI Meme Analysis**
+Google Gemini analyzes text and images to:
+- Classify whether content appears to be a meme
+- Return humor, sentiment, and reference analysis
+- Provide feedback during post creation
 
 ### 4. **Real-time Social Experience**
 Seamless real-time interactions across the platform:
@@ -337,65 +333,33 @@ Quick deployment checklist:
 
 Use Docker Compose for local development. For production deployment, follow [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md).
 
-## 📈 Monitoring & Analytics
-
-### Application Metrics
-- User engagement rates
-- Content quality scores
-- Feed algorithm performance
-- Real-time message delivery
-- Comedy ranking distributions
-
-### Performance Monitoring
-- API response times
-- Database query performance
-- Real-time connection health
-- Frontend load times
-- User retention metrics
-
 ## 🔧 Configuration
 
-### Backend Configuration (appsettings.json)
-```json
-{
-  "ConnectionStrings": {
-    "MemeStreamDb": "Host=localhost;Database=MemeStream;Username=postgres;Password=password"
-  },
-  "Jwt": {
-    "Key": "your-jwt-secret-key",
-    "Issuer": "http://localhost:5216",
-    "Audience": "http://localhost:5173"
-  },
-  "GeminiAI": {
-    "ApiKey": "your-gemini-api-key",
-    "ModelName": "gemini-1.5-flash"
-  }
-}
+### Backend Environment Variables
+```env
+ConnectionStrings__MemeStreamDb=Host=localhost;Port=5432;Database=MemeStream;Username=postgres;Password=<your-local-password>
+Jwt__Key=<private-random-value-at-least-32-characters>
+Jwt__Issuer=http://localhost:5216
+Jwt__Audience=http://localhost:5173
+GEMINI_API_KEY=<your-gemini-api-key>
+MODEL_NAME=gemini-3.5-flash-lite
+BREVO_API_KEY=<optional-brevo-api-key>
+SENDER_EMAIL=<optional-verified-sender-address>
 ```
+Configuration is read from environment variables (or the API's `.env` file); Gemini settings are not read from an `appsettings.json` `GeminiAI` section. See the [API environment template](MemeStreamApi/.env.example) and [deployment guide](DEPLOYMENT_GUIDE.md). Do not commit credentials.
 
-### Frontend Configuration (vite.config.js)
-```javascript
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    proxy: {
-      '/api': 'http://localhost:5216'
-    }
-  }
-})
+### Frontend Configuration (frontend/.env)
+```env
+VITE_API_BASE_URL=http://localhost:5216/api
 ```
 
 ## 🤝 Community
 
 - **GitHub Issues**: Bug reports and feature requests
-- **Discussions**: Community discussions and questions
-- **Wiki**: Detailed technical documentation
-- **Discord**: Real-time community chat (link in bio)
 
 ## 📄 License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+There is currently no `LICENSE` file in the repository.
 
 ## 🙏 Acknowledgments
 
@@ -408,9 +372,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 ## 📧 Contact
 
-- **Project Maintainer**: [Your Name](mailto:your.email@example.com)
-- **Project Repository**: [GitHub](https://github.com/yourusername/MemeStream)
-- **Live Demo**: [MemeStream App](https://your-app.onrender.com)
+- **Project Repository**: [BlasterOverlord/MemeStream](https://github.com/BlasterOverlord/MemeStream)
 
 ---
 

@@ -32,13 +32,10 @@ Set these environment variables in Render:
 | `Jwt__Audience` | Your frontend's public HTTPS URL |
 | `FRONTEND_URL` | Your frontend's public HTTPS URL |
 | `GEMINI_API_KEY` | Optional; required for Gemini-powered detection |
-| `MODEL_NAME` | `gemini-1.5-flash` |
+| `MODEL_NAME` | `gemini-3.5-flash-lite` |
 | `SENDER_NAME` | Optional; required for email features |
 | `SENDER_EMAIL` | Optional; required for email features |
-| `SMTP_SERVER` | Optional; required for email features |
-| `SMTP_PORT` | Optional; typically `587` |
-| `SMTP_USERNAME` | Optional; required for email features |
-| `SMTP_PASSWORD` | Optional; required for email features |
+| `BREVO_API_KEY` | Optional; required for email features |
 
 Use your own values for optional integrations, or leave them unset until you are ready to test those features.
 

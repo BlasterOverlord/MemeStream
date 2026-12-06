@@ -7,7 +7,7 @@
 #### 1. Modified `search-users/{query}` endpoint:
 
 - **Before**: Only showed users who are NOT connected (excluded friends and pending requests)
-- **After**: Shows ALL users matching the search query with their friendship status
+- **After**: Shows matching verified users (up to 20) with their friendship status
 
 #### 2. New Response Structure:
 
@@ -56,7 +56,7 @@
 
 ### ✅ Show All Users
 
-- Search now displays ALL users matching the name
+- Search displays matching verified users, up to 20 results
 - No longer excludes friends or users with pending requests
 
 ### ✅ Friendship Status Tags
@@ -164,4 +164,4 @@ To test the new functionality:
 5. **Send requests** and verify immediate status updates
 6. **Switch accounts** to test different perspectives
 
-The search now provides a complete view of all users with their relationship status, making friend management much more intuitive and efficient!
+The search returns verified matching users with their relationship status, making friend management more intuitive.

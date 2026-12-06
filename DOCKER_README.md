@@ -12,7 +12,7 @@ Docker Compose runs the API, frontend, and a local PostgreSQL database. Docker D
    notepad .env
    ```
 
-   Replace `POSTGRES_PASSWORD` and `JWT_KEY` with private local values. `JWT_KEY` must be at least 32 characters. Leave Gemini and SMTP settings empty unless you want to test those integrations.
+   Replace `POSTGRES_PASSWORD` and `JWT_KEY` with private local values. `JWT_KEY` must be at least 32 characters. Leave Gemini and Brevo settings empty unless you want to test those integrations.
 3. Start the services:
 
    ```powershell

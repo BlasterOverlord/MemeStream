@@ -1,6 +1,6 @@
 # MemeStream Meme Detector API
 
-A comprehensive meme detection system that can analyze text in multiple languages to identify meme characteristics, humor patterns, and cultural references.
+A meme detection API that analyzes text, images, or combined text and image input to identify meme characteristics, humor patterns, and cultural references.
 
 ## Features
 
@@ -18,12 +18,12 @@ A comprehensive meme detection system that can analyze text in multiple language
 - **Cultural Context**: Identifies cultural references and contexts
 - **Keyword Extraction**: Extracts relevant keywords and phrases
 - **Meme References**: Identifies specific meme formats and references
+- **Image Analysis**: Accepts an image URL for visual meme analysis, including combined text and image analysis
 
 ### 🔧 Flexible Configuration
 
 - **Customizable Analysis**: Choose which aspects to analyze
-- **Configurable Parameters**: Adjust analysis depth and focus
-- **Batch Processing**: Support for multiple text analysis requests
+- **Request Options**: Select whether sentiment, humor, meme references, and cultural context should be included
 
 ## API Endpoints
 
@@ -63,7 +63,32 @@ Content-Type: application/json
 }
 ```
 
-### 2. Detect Language
+### 2. Analyze Images or Combined Content
+
+Use an image URL for image analysis, or provide both `text` and `imageUrl` for combined analysis:
+
+```http
+POST /api/MemeDetector/analyze-image
+Content-Type: application/json
+
+{
+  "imageUrl": "https://example.com/meme.jpg"
+}
+```
+
+```http
+POST /api/MemeDetector/analyze-combined
+Content-Type: application/json
+
+{
+  "text": "When the build finally passes",
+  "imageUrl": "https://example.com/meme.jpg"
+}
+```
+
+`POST /api/MemeDetector/analyze` also selects text, image, or combined analysis based on the provided fields.
+
+### 3. Detect Language
 
 ```http
 POST /api/MemeDetector/detect-language
@@ -80,7 +105,7 @@ Content-Type: application/json
 }
 ```
 
-### 3. Test API Connection
+### 4. Test API Connection
 
 ```http
 POST /api/MemeDetector/test
@@ -138,11 +163,14 @@ Content-Type: application/json
 
 ### Environment Variables
 
-Set the following environment variable:
+Set these environment variables:
 
 ```bash
 GEMINI_API_KEY=your_gemini_api_key_here
+MODEL_NAME=gemini-3.5-flash-lite
 ```
+
+`MODEL_NAME` is optional and defaults to `gemini-3.5-flash-lite`. Settings are read from environment variables, not from an `appsettings.json` Gemini section.
 
 ### Installation
 
@@ -171,12 +199,6 @@ dotnet run
 4. **Humor Assessment**: Evaluates humor characteristics and scoring
 5. **Sentiment Analysis**: Determines emotional tone and context
 
-### Performance
-
-- **Response Time**: Typically 1-3 seconds per analysis
-- **Concurrent Requests**: Supports multiple simultaneous analyses
-- **Caching**: Built-in response caching for improved performance
-
 ## Error Handling
 
 The API provides comprehensive error handling:
@@ -203,10 +225,6 @@ Use the provided `MemeDetectorTests.http` file to test all endpoints with variou
 2. Create a feature branch
 3. Add tests for new functionality
 4. Submit a pull request
-
-## License
-
-This project is licensed under the MIT License.
 
 ## Support
 
