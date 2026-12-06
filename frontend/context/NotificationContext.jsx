@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useReducer, useCallback, useEffect, useRef } from 'react';
 import * as signalR from '@microsoft/signalr';
 import api from '../src/utils/axios';
 import { getWebSocketUrl } from '../src/utils/api-config';
@@ -147,16 +147,19 @@ const NotificationContext = createContext();
 // Provider component
 export const NotificationProvider = ({ children }) => {
   const [state, dispatch] = useReducer(notificationReducer, initialState);
+  const connectionRef = useRef(null);
 
   // Initialize SignalR connection
   const initializeSignalR = useCallback(async () => {
     const token = localStorage.getItem('token');
     if (!token) return;
 
+    let connection;
     try {
       // Clean up existing connection
-      if (state.connection) {
-        await state.connection.stop();
+      if (connectionRef.current) {
+        await connectionRef.current.stop();
+        connectionRef.current = null;
       }
 
       const webSocketUrl = getWebSocketUrl();
@@ -175,11 +178,12 @@ export const NotificationProvider = ({ children }) => {
         connectionOptions.transport = signalR.HttpTransportType.ServerSentEvents | signalR.HttpTransportType.LongPolling;
       }
       
-      const connection = new signalR.HubConnectionBuilder()
+      connection = new signalR.HubConnectionBuilder()
         .withUrl(`${webSocketUrl}/notificationhub`, connectionOptions)
         .withAutomaticReconnect([0, 2000, 10000, 30000])
         .configureLogging(signalR.LogLevel.Information)
         .build();
+      connectionRef.current = connection;
 
       // Set up event handlers
       connection.on('ReceiveNotification', (notification) => {
@@ -219,22 +223,34 @@ export const NotificationProvider = ({ children }) => {
 
       // Start connection
       await connection.start();
+      if (connectionRef.current !== connection) {
+        await connection.stop();
+        return;
+      }
       dispatch({ type: actionTypes.SET_CONNECTION, payload: connection });
       dispatch({ type: actionTypes.SET_CONNECTION_STATUS, payload: true });
       console.log('SignalR Connected for notifications');
 
     } catch (error) {
       console.error('SignalR Connection Error:', error);
-      dispatch({ type: actionTypes.SET_ERROR, payload: 'Failed to connect to notification service' });
-      dispatch({ type: actionTypes.SET_CONNECTION_STATUS, payload: false });
+      if (!connection || connectionRef.current === connection) {
+        if (connectionRef.current === connection) {
+          connectionRef.current = null;
+          dispatch({ type: actionTypes.SET_CONNECTION, payload: null });
+        }
+        dispatch({ type: actionTypes.SET_ERROR, payload: 'Failed to connect to notification service' });
+        dispatch({ type: actionTypes.SET_CONNECTION_STATUS, payload: false });
+      }
     }
-  }, [state.connection]);
+  }, []);
 
   // Disconnect SignalR
   const disconnectSignalR = useCallback(async () => {
-    if (state.connection) {
+    const connection = connectionRef.current;
+    if (connection) {
+      connectionRef.current = null;
       try {
-        await state.connection.stop();
+        await connection.stop();
         dispatch({ type: actionTypes.SET_CONNECTION, payload: null });
         dispatch({ type: actionTypes.SET_CONNECTION_STATUS, payload: false });
         console.log('SignalR Disconnected');
@@ -242,7 +258,7 @@ export const NotificationProvider = ({ children }) => {
         console.error('Error disconnecting SignalR:', error);
       }
     }
-  }, [state.connection]);
+  }, []);
 
   // Fetch notifications
   const fetchNotifications = useCallback(async (page = 1, pageSize = 20, unreadOnly = false) => {
