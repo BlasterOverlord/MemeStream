@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MemeStreamApi.controller
 {
@@ -22,17 +23,17 @@ namespace MemeStreamApi.controller
         private readonly MemeStreamDbContext _context;
         private readonly INotificationService _notificationService;
         private readonly IHubContext<NotificationHub> _hubContext;
-        private readonly ILaughScoreService _laughScoreService;
+        private readonly IServiceScopeFactory _scopeFactory;
         
         public SharedPostController(MemeStreamDbContext context,
             INotificationService notificationService,
             IHubContext<NotificationHub> hubContext,
-            ILaughScoreService laughScoreService)
+            IServiceScopeFactory scopeFactory)
         {
             this._context = context;
             this._notificationService = notificationService;
             this._hubContext = hubContext;
-            this._laughScoreService = laughScoreService;
+            _scopeFactory = scopeFactory;
         }
         
         public class SharePostDto
@@ -105,7 +106,7 @@ namespace MemeStreamApi.controller
                 await _context.SaveChangesAsync();
                 
                 // Update LaughScore for post owner
-                _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(post.UserId));
+                _ = UpdateLaughScoreInBackground(post.UserId);
                 
                 // Create notification for post owner (don't notify self)
                 if (post.UserId != userId)
@@ -137,7 +138,17 @@ namespace MemeStreamApi.controller
                     }
                 }
                 
-                return Ok(new { message = "Post shared successfully", sharedPost });
+                return Ok(new
+                {
+                    message = "Post shared successfully",
+                    sharedPost = new
+                    {
+                        sharedPost.Id,
+                        sharedPost.PostId,
+                        sharedPost.UserId,
+                        sharedPost.SharedAt
+                    }
+                });
             }
             catch (Exception ex)
             {
@@ -161,6 +172,7 @@ namespace MemeStreamApi.controller
                 int userId = int.Parse(userIdClaim);
                 
                 var sharedPosts = await _context.SharedPosts
+                    .AsNoTracking()
                     .Include(sp => sp.Post)
                         .ThenInclude(p => p.User)
                     .Include(sp => sp.User)
@@ -215,6 +227,7 @@ namespace MemeStreamApi.controller
                 
                 // Check if post exists
                 var post = await _context.Posts
+                    .AsNoTracking()
                     .FirstOrDefaultAsync(p => p.Id == postId);
                     
                 if (post == null)
@@ -224,6 +237,7 @@ namespace MemeStreamApi.controller
                 
                 // Get all users who shared this post
                 var shares = await _context.SharedPosts
+                    .AsNoTracking()
                     .Include(sp => sp.User)
                     .Where(sp => sp.PostId == postId)
                     .OrderByDescending(sp => sp.SharedAt)
@@ -283,6 +297,12 @@ namespace MemeStreamApi.controller
                 
                 _context.SharedPosts.Remove(sharedPost);
                 await _context.SaveChangesAsync();
+                var postOwnerId = await _context.Posts
+                    .AsNoTracking()
+                    .Where(post => post.Id == postId)
+                    .Select(post => post.UserId)
+                    .FirstOrDefaultAsync();
+                _ = UpdateLaughScoreInBackground(postOwnerId);
                 
                 return Ok(new { message = "Post unshared successfully" });
             }
@@ -291,6 +311,13 @@ namespace MemeStreamApi.controller
                 Console.WriteLine($"Error in UnsharePost: {ex.Message}");
                 return BadRequest("Error unsharing post.");
             }
+        }
+
+        private async Task UpdateLaughScoreInBackground(int userId)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var laughScoreService = scope.ServiceProvider.GetRequiredService<ILaughScoreService>();
+            await laughScoreService.UpdateLaughScoreAsync(userId);
         }
     }
 }

@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 
 
@@ -24,17 +25,17 @@ namespace MemeStreamApi.controller
         private readonly MemeStreamDbContext _context;
         private readonly INotificationService _notificationService;
         private readonly IHubContext<NotificationHub> _hubContext;
-        private readonly ILaughScoreService _laughScoreService;
+        private readonly IServiceScopeFactory _scopeFactory;
         
         public ReactionController(MemeStreamDbContext context, 
             INotificationService notificationService,
             IHubContext<NotificationHub> hubContext,
-            ILaughScoreService laughScoreService)
+            IServiceScopeFactory scopeFactory)
         {
             this._context = context;
             this._notificationService = notificationService;
             this._hubContext = hubContext;
-            this._laughScoreService = laughScoreService;
+            _scopeFactory = scopeFactory;
         }
         public class ReactionDto
         {
@@ -58,25 +59,25 @@ namespace MemeStreamApi.controller
             }
             
             // Check if user already has this reaction on this post
-            var existingReaction = _context.Reactions
-                .FirstOrDefault(r => r.PostId == reactionDto.PostId && r.UserId == userId && r.Type == reactionDto.Type);
+            var existingReaction = await _context.Reactions
+                .FirstOrDefaultAsync(r => r.PostId == reactionDto.PostId && r.UserId == userId && r.Type == reactionDto.Type);
             
             if (existingReaction != null)
             {
                 // Remove the existing reaction (toggle behavior)
                 _context.Reactions.Remove(existingReaction);
-                _context.SaveChanges();
+                await _context.SaveChangesAsync();
                 
                 // Update LaughScore for post owner
-                _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(post.UserId));
+                _ = UpdateLaughScoreInBackground(post.UserId);
                 
                 return Ok(new { message = "Reaction removed", removed = true });
             }
             
             // Remove any other reactions from this user on this post (user can only have one reaction type per post)
-            var otherReactions = _context.Reactions
+            var otherReactions = await _context.Reactions
                 .Where(r => r.PostId == reactionDto.PostId && r.UserId == userId)
-                .ToList();
+                .ToListAsync();
             
             if (otherReactions.Any())
             {
@@ -89,10 +90,10 @@ namespace MemeStreamApi.controller
                 Type = reactionDto.Type
             };
             _context.Reactions.Add(reaction);
-            _context.SaveChanges();
+            await _context.SaveChangesAsync();
             
             // Update LaughScore for post owner
-            _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(post.UserId));
+            _ = UpdateLaughScoreInBackground(post.UserId);
             
             // Create notification for post owner (don't notify self)
             if (post.UserId != userId)
@@ -130,7 +131,19 @@ namespace MemeStreamApi.controller
                 }
             }
             
-            return Ok(new { reaction, message = "Reaction added", removed = false });
+            return Ok(new
+            {
+                reaction = new
+                {
+                    reaction.Id,
+                    reaction.PostId,
+                    reaction.UserId,
+                    reaction.Type,
+                    reaction.CreatedAt
+                },
+                message = "Reaction added",
+                removed = false
+            });
            }
            catch (Exception ex){
             Console.WriteLine($"Error in CreateReaction: {ex.Message}");
@@ -161,7 +174,7 @@ namespace MemeStreamApi.controller
                 _context.SaveChanges();
                 
                 // Update LaughScore for post owner
-                _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(postOwnerId));
+                _ = UpdateLaughScoreInBackground(postOwnerId);
                 
                 return Ok("Reaction deleted successfully.");
             }
@@ -178,6 +191,7 @@ namespace MemeStreamApi.controller
                 var userId = string.IsNullOrEmpty(userIdClaim) ? (int?)null : int.Parse(userIdClaim);
                 
                 var reactions = _context.Reactions
+                    .AsNoTracking()
                     .Include(r => r.User)
                     .Where(r => r.PostId == postId)
                     .Select(r => new {
@@ -196,7 +210,7 @@ namespace MemeStreamApi.controller
                 
                 // Get current user's reaction if exists
                 var userReaction = userId.HasValue ? 
-                    _context.Reactions.FirstOrDefault(r => r.PostId == postId && r.UserId == userId.Value) : null;
+                    _context.Reactions.AsNoTracking().FirstOrDefault(r => r.PostId == postId && r.UserId == userId.Value) : null;
                 
                 return Ok(new {
                     reactions = reactions,
@@ -229,12 +243,26 @@ namespace MemeStreamApi.controller
                 }
                 reaction.Type = reactionDto.Type;
                 _context.SaveChanges();
-                return Ok(reaction);
+                return Ok(new
+                {
+                    reaction.Id,
+                    reaction.PostId,
+                    reaction.UserId,
+                    reaction.Type,
+                    reaction.CreatedAt
+                });
             }
             catch (Exception ex){
                 Console.WriteLine($"Error in UpdateReaction: {ex.Message}");
                 return BadRequest("Error updating reaction.");
             }
+        }
+
+        private async Task UpdateLaughScoreInBackground(int userId)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var laughScoreService = scope.ServiceProvider.GetRequiredService<ILaughScoreService>();
+            await laughScoreService.UpdateLaughScoreAsync(userId);
         }
     }
 }

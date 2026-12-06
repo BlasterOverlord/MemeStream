@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useRef, useMemo, useContext } from "react";
 import feedService from "../services/feedService";
 import { PostCard } from "./PostCard";
 import { EditPostModal } from "./EditPostModal";
@@ -7,7 +7,7 @@ import { FeedSkeleton } from "./LoadingSkeleton";
 import PostVisibilityTracker from "./PostVisibilityTracker";
 import { useDeletePostMutation, useSharePostMutation } from "../hooks/useFeedQuery";
 import { useEnhancedFeed } from "../hooks/useEnhancedFeed";
-import api from "../utils/axios";
+import { VerifyContext } from "../../context/create_verify_context";
 import toast from "react-hot-toast";
 
 export const Feed = () => {
@@ -34,7 +34,7 @@ export const Feed = () => {
   const sharePostMutation = useSharePostMutation();
 
   // Local state
-  const [currentUser, setCurrentUser] = useState(null);
+  const { user: currentUser } = useContext(VerifyContext);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [editingPost, setEditingPost] = useState(null);
   const [useVirtualScroll, setUseVirtualScroll] = useState(false);
@@ -80,16 +80,6 @@ export const Feed = () => {
     setUseVirtualScroll(posts.length > 50);
   }, [posts.length]);
 
-  // Fetch current user data
-  const fetchCurrentUser = useCallback(async () => {
-    try {
-      const userRes = await api.get("/User/profile");
-      setCurrentUser(userRes.data);
-    } catch (error) {
-      console.error("Error fetching user data:", error);
-    }
-  }, []);
-
   const refreshFeed = () => {
     // Use smart refresh that prioritizes unseen content
     smartRefresh();
@@ -123,10 +113,6 @@ export const Feed = () => {
       }
     }
   }, []);
-
-  useEffect(() => {
-    fetchCurrentUser();
-  }, [fetchCurrentUser]);
 
   // Show loading skeleton until posts are actually loaded and ready
   if ((isLoading && posts.length === 0) || (posts.length === 0 && !isError && feedData?.pages === undefined)) {
@@ -221,7 +207,7 @@ export const Feed = () => {
                 // Add ref to last post for infinite scroll
                 if (index === posts.length - 1) {
                   return (
-                    <div key={`${post.isShared ? "shared" : "post"}-${post.id}`}>
+                    <div key={post.isShared ? `shared-${post.shareId ?? post.id}-${post.sharedBy?.id ?? ''}` : `post-${post.id}`}>
                       {isFirstSeenPost && stats.unseenCount > 0 && (
                         <div className="flex items-center justify-center py-4 my-6">
                           <div className="flex-1 h-px bg-base-300"></div>
@@ -238,7 +224,7 @@ export const Feed = () => {
                   );
                 } else {
                   return (
-                    <div key={`${post.isShared ? "shared" : "post"}-${post.id}`}>
+                    <div key={post.isShared ? `shared-${post.shareId ?? post.id}-${post.sharedBy?.id ?? ''}` : `post-${post.id}`}>
                       {isFirstSeenPost && stats.unseenCount > 0 && (
                         <div className="flex items-center justify-center py-4 my-6">
                           <div className="flex-1 h-px bg-base-300"></div>

@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useCallback, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import { VerifyContext } from "../../context/create_verify_context";
-import { Navbar } from "../components/Navbar";
 import api from "../utils/axios";
 import { FaSearch, FaUserFriends, FaBell, FaTimes } from "react-icons/fa";
 
@@ -72,9 +71,11 @@ export const FriendsPage = () => {
 
 
   useEffect(() => {
-    fetchFriends(1, false);
-    fetchFriendRequests(1, false);
-  }, []);
+    if (isVerified) {
+      fetchFriends(1, false);
+      fetchFriendRequests(1, false);
+    }
+  }, [isVerified]);
 
   const fetchFriends = async (page = 1, loadMore = false) => {
     if (loadMore) {
@@ -249,7 +250,6 @@ export const FriendsPage = () => {
 
   return (
     <div className="min-h-screen bg-base-200">
-      <Navbar />
       
       <div className="pt-16 sm:pt-18 md:pt-20 pb-4 sm:pb-6 md:pb-8">
         <div className="max-w-7xl mx-auto px-2 sm:px-4 lg:px-6 xl:px-8">

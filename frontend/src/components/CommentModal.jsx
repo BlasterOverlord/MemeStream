@@ -7,13 +7,13 @@ import { ConfirmationModal } from './ConfirmationModal';
 
 
 const Comment = ({ comment, currentUser, onEdit, onDelete }) => {
-  const isAuthor = currentUser.id === comment.userId;
+  const isAuthor = currentUser?.id === comment.userId;
 
   return (
     <div className="flex items-start gap-3">
       <div className="avatar">
         <div className="w-10 h-10 rounded-full bg-base-300">
-          {comment.user?.image ? <img src={comment.user.image} alt={comment.user.name} /> : <span className="text-xl text-base-content flex items-center justify-center w-full h-full">{comment.user?.name.charAt(0).toUpperCase()}</span>}
+          {comment.user?.image ? <img src={comment.user.image} alt={comment.user.name || "User"} /> : <span className="text-xl text-base-content flex items-center justify-center w-full h-full">{comment.user?.name?.charAt(0).toUpperCase()}</span>}
         </div>
       </div>
       <div className="bg-base-200 rounded-lg p-3 text-sm flex-1">
@@ -53,6 +53,7 @@ export const CommentModal = ({ isOpen, onClose, postId, currentUser }) => {
     confirmButtonClass: 'btn-primary',
   });
   const [isConfirming, setIsConfirming] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Fetch comments whenever the modal is opened for a specific post
   const fetchComments = useCallback(async () => {
@@ -75,13 +76,18 @@ export const CommentModal = ({ isOpen, onClose, postId, currentUser }) => {
 
   const handleCommentSubmit = async (e) => {
     e.preventDefault();
-    if (!newComment.trim()) return;
-    const result = await feedService.addComment(postId, newComment);
-    if (result.success) {
-      setNewComment('');
-      fetchComments();
-    } else {
-      toast.error("Comment got lost in the void! Try again? 🕳️");
+    if (isSubmitting || !newComment.trim() || !postId) return;
+    setIsSubmitting(true);
+    try {
+      const result = await feedService.addComment(postId, newComment.trim());
+      if (result.success) {
+        setNewComment('');
+        await fetchComments();
+      } else {
+        toast.error("Comment got lost in the void! Try again? 🕳️");
+      }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -138,7 +144,7 @@ export const CommentModal = ({ isOpen, onClose, postId, currentUser }) => {
   }
 
   return (
-    <div className="modal modal-open">
+    <div className="modal modal-open" onClick={(event) => event.stopPropagation()}>
       <div className="modal-box bg-base-300 max-w-2xl">
         <div className="flex justify-between items-center mb-4">
           <h3 className="font-bold text-2xl text-base-content">Comments</h3>
@@ -189,11 +195,11 @@ export const CommentModal = ({ isOpen, onClose, postId, currentUser }) => {
         <form onSubmit={handleCommentSubmit} className="flex items-center gap-3">
           <div className="avatar">
             <div className="w-10 h-10 rounded-full">
-              {currentUser.image ? (
+              {currentUser?.image ? (
                 <img src={currentUser.image} alt="Your avatar" />
               ) : (
                 <span className="text-xl text-base-content flex items-center justify-center w-full h-full bg-base-300">
-                  {currentUser.name.charAt(0).toUpperCase()}
+                  {currentUser?.name?.charAt(0)?.toUpperCase() || "U"}
                 </span>
               )}
             </div>
@@ -204,8 +210,9 @@ export const CommentModal = ({ isOpen, onClose, postId, currentUser }) => {
             value={newComment}
             onChange={(e) => setNewComment(e.target.value)}
             className="input input-bordered bg-base-200 w-full rounded-full"
+            disabled={isSubmitting}
           />
-          <button type="submit" className="btn btn-ghost btn-circle">
+          <button type="submit" className="btn btn-ghost btn-circle" disabled={isSubmitting || !newComment.trim()}>
             <FaPaperPlane className="text-primary" />
           </button>
         </form>

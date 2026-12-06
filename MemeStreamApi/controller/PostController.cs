@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using MemeStreamApi.data;
 using MemeStreamApi.model;
@@ -9,6 +11,7 @@ using MemeStreamApi.services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace MemeStreamApi.controller
 {
@@ -18,12 +21,110 @@ namespace MemeStreamApi.controller
     {
         private readonly MemeStreamDbContext _context;
         private readonly IMemeDetectionService _memeDetectionService;
+        private readonly IMemoryCache _memoryCache;
+        private readonly IServiceScopeFactory _scopeFactory;
         
-        public PostController(MemeStreamDbContext context, IMemeDetectionService memeDetectionService)
+        public PostController(
+            MemeStreamDbContext context,
+            IMemeDetectionService memeDetectionService,
+            IMemoryCache memoryCache,
+            IServiceScopeFactory scopeFactory)
         {
             this._context = context;
             this._memeDetectionService = memeDetectionService;
+            _memoryCache = memoryCache;
+            _scopeFactory = scopeFactory;
         }
+
+        private static string GetMemeApprovalCacheKey(int userId, PostDto postDto)
+        {
+            var content = Encoding.UTF8.GetBytes($"{postDto.Content}\0{postDto.Image}");
+            var hash = Convert.ToHexString(SHA256.HashData(content));
+            return $"meme-approval:{userId}:{hash}";
+        }
+
+        private async Task<Dictionary<int, PostEngagement>> EnrichPostEngagementAsync(
+            IReadOnlyCollection<int> postIds,
+            int userId)
+        {
+            var ids = postIds.Distinct().ToArray();
+            if (ids.Length == 0)
+            {
+                return new Dictionary<int, PostEngagement>();
+            }
+
+            var reactionCounts = await _context.Reactions
+                .AsNoTracking()
+                .Where(reaction => ids.Contains(reaction.PostId))
+                .GroupBy(reaction => reaction.PostId)
+                .Select(group => new { PostId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(group => group.PostId, group => group.Count);
+            var commentCounts = await _context.Comments
+                .AsNoTracking()
+                .Where(comment => ids.Contains(comment.PostId))
+                .GroupBy(comment => comment.PostId)
+                .Select(group => new { PostId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(group => group.PostId, group => group.Count);
+            var shareCounts = await _context.SharedPosts
+                .AsNoTracking()
+                .Where(share => ids.Contains(share.PostId))
+                .GroupBy(share => share.PostId)
+                .Select(group => new { PostId = group.Key, Count = group.Count() })
+                .ToDictionaryAsync(group => group.PostId, group => group.Count);
+            var userReactions = _context.Reactions
+                .AsNoTracking()
+                .Where(reaction => reaction.UserId == userId && ids.Contains(reaction.PostId))
+                .Select(reaction => new { reaction.PostId, ReactionType = (int?)reaction.Type, IsShared = false });
+            var userShares = _context.SharedPosts
+                .AsNoTracking()
+                .Where(share => share.UserId == userId && ids.Contains(share.PostId))
+                .Select(share => new { share.PostId, ReactionType = (int?)null, IsShared = true });
+            var userInteractions = await userReactions.Concat(userShares).ToListAsync();
+
+            return ids.ToDictionary(
+                postId => postId,
+                postId => new PostEngagement
+                {
+                    ReactionCount = reactionCounts.GetValueOrDefault(postId),
+                    CommentCount = commentCounts.GetValueOrDefault(postId),
+                    ShareCount = shareCounts.GetValueOrDefault(postId),
+                    UserReaction = userInteractions
+                        .Where(interaction => interaction.PostId == postId && interaction.ReactionType.HasValue)
+                        .Select(interaction => interaction.ReactionType)
+                        .FirstOrDefault(),
+                    HasUserShared = userInteractions.Any(interaction => interaction.PostId == postId && interaction.IsShared)
+                });
+        }
+
+        private sealed class PostEngagement
+        {
+            public int ReactionCount { get; init; }
+            public int CommentCount { get; init; }
+            public int ShareCount { get; init; }
+            public int? UserReaction { get; init; }
+            public bool HasUserShared { get; init; }
+        }
+
+        private sealed class PostListItem
+        {
+            public int Id { get; init; }
+            public int? ShareId { get; init; }
+            public string? Content { get; init; }
+            public string? Image { get; init; }
+            public DateTime CreatedAt { get; init; }
+            public int UserId { get; init; }
+            public object? User { get; init; }
+            public bool IsShared { get; init; }
+            public object? SharedBy { get; init; }
+            public DateTime? SharedAt { get; init; }
+            public object? OriginalPost { get; init; }
+            public int ReactionCount { get; init; }
+            public int CommentCount { get; init; }
+            public int ShareCount { get; init; }
+            public int? UserReaction { get; init; }
+            public bool HasUserShared { get; init; }
+        }
+
         public class PostDto
         {
             public required string Content { get; set; }= string.Empty;
@@ -51,8 +152,11 @@ namespace MemeStreamApi.controller
                     return NotFound("User not found.");
                 }
 
-                // Perform comprehensive meme detection on the content
-                if (!string.IsNullOrWhiteSpace(postDto.Content) || !string.IsNullOrWhiteSpace(postDto.Image))
+                var approvalKey = GetMemeApprovalCacheKey(UserId, postDto);
+                var hasCachedApproval = _memoryCache.TryGetValue(approvalKey, out bool cachedApproval) && cachedApproval;
+
+                // Perform comprehensive meme detection on the content unless the user just passed a vibe check.
+                if (!hasCachedApproval && (!string.IsNullOrWhiteSpace(postDto.Content) || !string.IsNullOrWhiteSpace(postDto.Image)))
                 {
                     var memeDetectionRequest = new MemeDetectionRequest
                     {
@@ -83,6 +187,10 @@ namespace MemeStreamApi.controller
                     
                     if (!memeDetectionResult.Success)
                     {
+                        if (memeDetectionResult.IsRateLimited)
+                        {
+                            return StatusCode(429, new { error = "Meme detector quota exceeded. Please try again later." });
+                        }
                         return BadRequest(new { 
                             error = "Meme detection failed", 
                             details = memeDetectionResult.Error 
@@ -100,7 +208,7 @@ namespace MemeStreamApi.controller
                         });
                     }
                 }
-                else
+                else if (string.IsNullOrWhiteSpace(postDto.Content) && string.IsNullOrWhiteSpace(postDto.Image))
                 {
                     return BadRequest(new { 
                         error = "No content provided", 
@@ -119,8 +227,17 @@ namespace MemeStreamApi.controller
                 };
 
                 _context.Posts.Add(post);
-                _context.SaveChanges();
-                return Ok(post);
+                await _context.SaveChangesAsync();
+                _memoryCache.Remove(approvalKey);
+                return Ok(new
+                {
+                    post.Id,
+                    post.Content,
+                    post.Image,
+                    post.CreatedAt,
+                    post.UserId,
+                    User = new { user.Id, user.Name, user.Image, user.Bio }
+                });
             }
             catch (Exception ex)
             {
@@ -135,6 +252,12 @@ namespace MemeStreamApi.controller
         {
             try
             {
+                var userIdClaim = User.FindFirstValue(ClaimTypes.NameIdentifier);
+                if (!int.TryParse(userIdClaim, out var userId))
+                {
+                    return Unauthorized("User ID claim not found.");
+                }
+
                 if (string.IsNullOrWhiteSpace(postDto.Content) && string.IsNullOrWhiteSpace(postDto.Image))
                 {
                     return Ok(new { 
@@ -174,6 +297,10 @@ namespace MemeStreamApi.controller
                 
                 if (!memeDetectionResult.Success)
                 {
+                    if (memeDetectionResult.IsRateLimited)
+                    {
+                        return StatusCode(429, new { error = "Meme detector quota exceeded. Please try again later." });
+                    }
                     return BadRequest(new { 
                         error = "Meme detection failed", 
                         details = memeDetectionResult.Error 
@@ -182,6 +309,13 @@ namespace MemeStreamApi.controller
 
                 var isMeme = memeDetectionResult.Result?.IsMeme == true;
                 var analysisMode = memeDetectionResult.Result?.DetectionMode ?? "unknown";
+                if (isMeme)
+                {
+                    _memoryCache.Set(
+                        GetMemeApprovalCacheKey(userId, postDto),
+                        true,
+                        TimeSpan.FromMinutes(10));
+                }
                 
                 string message = analysisMode switch
                 {
@@ -217,7 +351,23 @@ namespace MemeStreamApi.controller
                 {
                     return Unauthorized("User ID claim not found.");
                 }
-                var post = _context.Posts.FirstOrDefault(p => p.Id == id && p.UserId == int.Parse(userIdClaim));
+                if (!int.TryParse(userIdClaim, out var userId))
+                {
+                    return Unauthorized("Invalid user ID claim.");
+                }
+
+                var post = _context.Posts
+                    .AsNoTracking()
+                    .Where(p => p.Id == id && p.UserId == userId)
+                    .Select(p => new
+                    {
+                        p.Id,
+                        p.Content,
+                        p.Image,
+                        p.CreatedAt,
+                        p.UserId
+                    })
+                    .FirstOrDefault();
                 if (post == null)
                 {
                     return NotFound("Post not found.");
@@ -233,7 +383,7 @@ namespace MemeStreamApi.controller
 
         [Authorize]
         [HttpGet("single/{id}")]
-        public IActionResult GetSinglePost(int id)
+        public async Task<IActionResult> GetSinglePost(int id)
         {
             try
             {
@@ -243,9 +393,15 @@ namespace MemeStreamApi.controller
                     return Unauthorized("User ID claim not found.");
                 }
                 
-                var post = _context.Posts
+                if (!int.TryParse(userIdClaim, out var userId))
+                {
+                    return Unauthorized("Invalid user ID claim.");
+                }
+
+                var post = await _context.Posts
+                    .AsNoTracking()
                     .Include(p => p.User)
-                    .FirstOrDefault(p => p.Id == id);
+                    .FirstOrDefaultAsync(p => p.Id == id);
                     
                 if (post == null)
                 {
@@ -262,7 +418,6 @@ namespace MemeStreamApi.controller
                     User = new {
                         Id = post.User.Id,
                         Name = post.User.Name,
-                        Email = post.User.Email,
                         Image = post.User.Image,
                         Bio = post.User.Bio
                     },
@@ -270,8 +425,25 @@ namespace MemeStreamApi.controller
                     SharedBy = (object?)null,
                     SharedAt = (DateTime?)null
                 };
-                
-                return Ok(formattedPost);
+
+                var engagement = (await EnrichPostEngagementAsync(new[] { id }, userId))[id];
+                return Ok(new
+                {
+                    formattedPost.Id,
+                    formattedPost.Content,
+                    formattedPost.Image,
+                    formattedPost.CreatedAt,
+                    formattedPost.UserId,
+                    formattedPost.User,
+                    formattedPost.IsShared,
+                    formattedPost.SharedBy,
+                    formattedPost.SharedAt,
+                    engagement.ReactionCount,
+                    engagement.CommentCount,
+                    engagement.ShareCount,
+                    engagement.UserReaction,
+                    engagement.HasUserShared
+                });
             }
             catch (System.Exception)
             {
@@ -280,7 +452,7 @@ namespace MemeStreamApi.controller
         }
         [Authorize]
         [HttpGet("posts")]
-        public IActionResult GetPostsByUser()
+        public async Task<IActionResult> GetPostsByUser()
         {
             try
             {
@@ -292,7 +464,8 @@ namespace MemeStreamApi.controller
                 int userId = int.Parse(userIdClaim);
                 
                 // Get user's original posts
-                var originalPosts = _context.Posts
+                var originalPosts = await _context.Posts
+                    .AsNoTracking()
                     .Include(p => p.User)
                     .Where(p => p.UserId == userId)
                     .Select(p => new {
@@ -304,19 +477,20 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = p.User.Id,
                             Name = p.User.Name,
-                            Email = p.User.Email,
                             Image = p.User.Image,
                             Bio = p.User.Bio
                         },
                         IsShared = false,
+                        ShareId = (int?)null,
                         SharedBy = (object?)null,
                         SharedAt = (DateTime?)null,
                         OriginalPost = (object?)null
                     })
-                    .ToList();
+                    .ToListAsync();
 
                 // Get user's shared posts
-                var sharedPosts = _context.SharedPosts
+                var sharedPosts = await _context.SharedPosts
+                    .AsNoTracking()
                     .Include(sp => sp.Post)
                         .ThenInclude(p => p.User)
                     .Include(sp => sp.User)
@@ -330,15 +504,14 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = sp.User.Id,
                             Name = sp.User.Name,
-                            Email = sp.User.Email,
                             Image = sp.User.Image,
                             Bio = sp.User.Bio
                         },
                         IsShared = true,
+                        ShareId = (int?)sp.Id,
                         SharedBy = new {
                             Id = sp.User.Id,
                             Name = sp.User.Name,
-                            Email = sp.User.Email,
                             Image = sp.User.Image,
                             Bio = sp.User.Bio
                         },
@@ -348,14 +521,13 @@ namespace MemeStreamApi.controller
                             User = new {
                                 Id = sp.Post.User.Id,
                                 Name = sp.Post.User.Name,
-                                Email = sp.Post.User.Email,
                                 Image = sp.Post.User.Image,
                                 Bio = sp.Post.User.Bio
                             },
                             CreatedAt = sp.Post.CreatedAt
                         }
                     })
-                    .ToList();
+                    .ToListAsync();
 
                 // Combine and sort by creation/share date
                 var allPosts = originalPosts.Cast<dynamic>()
@@ -363,7 +535,36 @@ namespace MemeStreamApi.controller
                     .OrderByDescending(p => p.CreatedAt)
                     .ToList();
 
-                return Ok(new { allPosts, posts = originalPosts, sharedPosts });
+                var engagement = await EnrichPostEngagementAsync(
+                    allPosts.Select(post => (bool)post.IsShared ? (int)post.OriginalPost.Id : (int)post.Id).ToArray(),
+                    userId);
+                var enrichedPosts = allPosts.Select(post =>
+                {
+                    var postId = (int)post.Id;
+                    var targetPostId = (bool)post.IsShared ? (int)post.OriginalPost.Id : postId;
+                    var counts = engagement[targetPostId];
+                    return new PostListItem
+                    {
+                        Id = postId,
+                        ShareId = (int?)post.ShareId,
+                        Content = (string?)post.Content,
+                        Image = (string?)post.Image,
+                        CreatedAt = (DateTime)post.CreatedAt,
+                        UserId = (int)post.UserId,
+                        User = (object?)post.User,
+                        IsShared = (bool)post.IsShared,
+                        SharedBy = (object?)post.SharedBy,
+                        SharedAt = (DateTime?)post.SharedAt,
+                        OriginalPost = (object?)post.OriginalPost,
+                        ReactionCount = counts.ReactionCount,
+                        CommentCount = counts.CommentCount,
+                        ShareCount = counts.ShareCount,
+                        UserReaction = counts.UserReaction,
+                        HasUserShared = counts.HasUserShared
+                    };
+                }).ToList();
+
+                return Ok(new { allPosts = enrichedPosts, posts = originalPosts, sharedPosts });
             }
             catch (System.Exception ex)
             {
@@ -373,10 +574,14 @@ namespace MemeStreamApi.controller
         }
         [Authorize]
         [HttpGet("feed")]
-        public IActionResult GetFeed(int page = 1, int pageSize = 25)
+        public async Task<IActionResult> GetFeed(int page = 1, int pageSize = 25)
         {
             try
             {
+                page = Math.Clamp(page, 1, 1000);
+                pageSize = Math.Clamp(pageSize, 1, 100);
+                var candidateWindow = Math.Min(Math.Max(page * pageSize * 4, 200), 2000);
+
                 var userIdClaim = User.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
                 if (string.IsNullOrEmpty(userIdClaim))
                 {
@@ -385,18 +590,21 @@ namespace MemeStreamApi.controller
                 int userId = int.Parse(userIdClaim);
                 
                 // Get user's friends
-                var friendIds = _context.FriendRequests
+                var friendIds = await _context.FriendRequests
+                    .AsNoTracking()
                     .Where(fr => fr.Status == FriendRequest.RequestStatus.Accepted &&
                                (fr.SenderId == userId || fr.ReceiverId == userId))
                     .Select(fr => fr.SenderId == userId ? fr.ReceiverId : fr.SenderId)
-                    .ToList();
+                    .ToListAsync();
                 
                 var now = DateTime.UtcNow;
                 
-                // Get all regular posts with user data and engagement metrics
+                // Bound candidates before loading them for in-memory diversity scoring.
                 var regularPosts = _context.Posts
-                    .Include(p => p.User)
+                    .AsNoTracking()
                     .Where(p => p.UserId != userId) // Exclude user's own posts from feed
+                    .OrderByDescending(p => p.CreatedAt)
+                    .Take(candidateWindow)
                     .Select(p => new {
                         Id = p.Id,
                         Content = p.Content,
@@ -406,7 +614,6 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = p.User.Id,
                             Name = p.User.Name,
-                            Email = p.User.Email,
                             Image = p.User.Image,
                             Bio = p.User.Bio
                         },
@@ -417,19 +624,20 @@ namespace MemeStreamApi.controller
                         // Time decay factor (newer posts get higher score)
                         DaysOld = (int)(now - p.CreatedAt).TotalDays,
                         IsShared = false,
+                        ShareId = (int?)null,
                         SharedBy = (object?)null,
                         SharedAt = (DateTime?)null,
-                        HasUserShared = _context.SharedPosts.Any(sp => sp.PostId == p.Id && sp.UserId == userId)
-                    })
-                    .ToList(); // Execute query first
+                        HasUserShared = false
+                    });
+                var regularPostItems = await regularPosts.ToListAsync();
                 
                 // Get all shared posts with original post data
                 var sharedPosts = _context.SharedPosts
-                    .Include(sp => sp.Post)
-                        .ThenInclude(p => p.User)
-                    .Include(sp => sp.User)
+                    .AsNoTracking()
                     .Where(sp => sp.UserId != userId && // Exclude user's own shares from feed
                                 sp.Post.UserId != userId) // Exclude shares of user's own posts
+                    .OrderByDescending(sp => sp.SharedAt)
+                    .Take(candidateWindow)
                     .Select(sp => new {
                         Id = sp.Post.Id,
                         Content = sp.Post.Content,
@@ -439,7 +647,6 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = sp.Post.User.Id,
                             Name = sp.Post.User.Name,
-                            Email = sp.Post.User.Email,
                             Image = sp.Post.User.Image,
                             Bio = sp.Post.User.Bio
                         },
@@ -450,20 +657,21 @@ namespace MemeStreamApi.controller
                         // Time decay factor (newer shares get higher score)
                         DaysOld = (int)(now - sp.SharedAt).TotalDays,
                         IsShared = true,
+                        ShareId = (int?)sp.Id,
                         SharedBy = new {
                             Id = sp.User.Id,
                             Name = sp.User.Name,
-                            Email = sp.User.Email,
                             Image = sp.User.Image,
                             Bio = sp.User.Bio
                         },
                         SharedAt = sp.SharedAt,
-                        HasUserShared = _context.SharedPosts.Any(sp2 => sp2.PostId == sp.Post.Id && sp2.UserId == userId)
-                    })
-                    .ToList();
+                        HasUserShared = false
+                    });
+
+                var sharedPostItems = await sharedPosts.ToListAsync();
                 
                 // Combine regular posts and shared posts
-                var allFeedItems = regularPosts.Cast<dynamic>().Concat(sharedPosts.Cast<dynamic>()).ToList();
+                var allFeedItems = regularPostItems.Cast<dynamic>().Concat(sharedPostItems.Cast<dynamic>()).ToList();
                 
                 // ENHANCED ALGORITHM: Process larger dataset for better scoring, then filter
                 // This ensures we have enough content for proper diversity and quality selection
@@ -479,8 +687,10 @@ namespace MemeStreamApi.controller
                         EngagementScore = (int)p.EngagementScore,
                         DaysOld = (int)p.DaysOld,
                         IsShared = (bool)p.IsShared,
+                        ShareId = (int?)p.ShareId,
                         SharedBy = p.SharedBy,
                         SharedAt = p.SharedAt,
+                        HasUserShared = (bool)p.HasUserShared,
                         FeedScore = CalculateFeedScore((bool)p.IsFriend, (int)p.DaysOld, (int)p.EngagementScore, (int)p.UserId, (int)p.Id, (string?)p.Content, (string?)p.Image)
                     })
                     .OrderByDescending(p => p.FeedScore)
@@ -496,13 +706,72 @@ namespace MemeStreamApi.controller
                     .Skip((page - 1) * pageSize)
                     .Take(pageSize)
                     .ToList();
+
+                var postIds = feedPosts.Select(p => (int)p.Id).Distinct().ToList();
+                var reactionCounts = await _context.Reactions
+                    .AsNoTracking()
+                    .Where(r => postIds.Contains(r.PostId))
+                    .GroupBy(r => r.PostId)
+                    .Select(group => new { PostId = group.Key, Count = group.Count() })
+                    .ToDictionaryAsync(group => group.PostId, group => group.Count);
+                var commentCounts = await _context.Comments
+                    .AsNoTracking()
+                    .Where(comment => postIds.Contains(comment.PostId))
+                    .GroupBy(comment => comment.PostId)
+                    .Select(group => new { PostId = group.Key, Count = group.Count() })
+                    .ToDictionaryAsync(group => group.PostId, group => group.Count);
+                var shareCounts = await _context.SharedPosts
+                    .AsNoTracking()
+                    .Where(share => postIds.Contains(share.PostId))
+                    .GroupBy(share => share.PostId)
+                    .Select(group => new { PostId = group.Key, Count = group.Count() })
+                    .ToDictionaryAsync(group => group.PostId, group => group.Count);
+                var userReactions = _context.Reactions
+                    .AsNoTracking()
+                    .Where(reaction => reaction.UserId == userId && postIds.Contains(reaction.PostId))
+                    .Select(reaction => new { reaction.PostId, ReactionType = (int?)reaction.Type, IsShared = false });
+                var userShares = _context.SharedPosts
+                    .AsNoTracking()
+                    .Where(share => share.UserId == userId && postIds.Contains(share.PostId))
+                    .Select(share => new { share.PostId, ReactionType = (int?)null, IsShared = true });
+                var userInteractions = await userReactions.Concat(userShares).ToListAsync();
                 
                 // PERFORMANCE METRICS: Track algorithm effectiveness (optional)
                 var friendPostsCount = feedPosts.Count(p => (bool)p.IsFriend);
                 var imagePostsCount = feedPosts.Count(p => !string.IsNullOrEmpty((string?)p.Image));
                 var highEngagementCount = feedPosts.Count(p => (int)p.EngagementScore >= 5);
                 
-                return Ok(new { posts = feedPosts, page, pageSize });
+                var enrichedPosts = feedPosts.Select(post =>
+                {
+                    var postId = (int)post.Id;
+                    return new
+                    {
+                        Id = (int)post.Id,
+                        ShareId = (int?)post.ShareId,
+                        Content = (string?)post.Content,
+                        Image = (string?)post.Image,
+                        CreatedAt = (DateTime)post.CreatedAt,
+                        UserId = (int)post.UserId,
+                        post.User,
+                        IsFriend = (bool)post.IsFriend,
+                        EngagementScore = (int)post.EngagementScore,
+                        DaysOld = (int)post.DaysOld,
+                        IsShared = (bool)post.IsShared,
+                        post.SharedBy,
+                        SharedAt = (DateTime?)post.SharedAt,
+                        FeedScore = (double)post.FeedScore,
+                        ReactionCount = reactionCounts.GetValueOrDefault(postId, 0),
+                        CommentCount = commentCounts.GetValueOrDefault(postId, 0),
+                        ShareCount = shareCounts.GetValueOrDefault(postId, 0),
+                        UserReaction = userInteractions
+                            .Where(interaction => interaction.PostId == postId && interaction.ReactionType.HasValue)
+                            .Select(interaction => interaction.ReactionType)
+                            .FirstOrDefault(),
+                        HasUserShared = userInteractions.Any(interaction => interaction.PostId == postId && interaction.IsShared)
+                    };
+                }).ToList();
+
+                return Ok(new { posts = enrichedPosts, page, pageSize });
             }
             catch (Exception ex)
             {
@@ -707,7 +976,7 @@ namespace MemeStreamApi.controller
 
         [Authorize]
         [HttpGet("user/{userId}")]
-        public IActionResult GetPostsByUserId(int userId)
+        public async Task<IActionResult> GetPostsByUserId(int userId)
         {
             try
             {
@@ -716,16 +985,23 @@ namespace MemeStreamApi.controller
                 {
                     return Unauthorized("User ID claim not found.");
                 }
+                if (!int.TryParse(currentUserIdClaim, out var currentUserId))
+                {
+                    return Unauthorized("Invalid user ID claim.");
+                }
 
                 // Check if the target user exists and is verified
-                var targetUser = _context.Users.FirstOrDefault(u => u.Id == userId && u.IsEmailVerified);
+                var targetUser = await _context.Users
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(u => u.Id == userId && u.IsEmailVerified);
                 if (targetUser == null)
                 {
                     return NotFound("User not found.");
                 }
 
                 // Get user's original posts
-                var originalPosts = _context.Posts
+                var originalPosts = await _context.Posts
+                    .AsNoTracking()
                     .Include(p => p.User)
                     .Where(p => p.UserId == userId)
                     .Select(p => new {
@@ -737,25 +1013,27 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = p.User.Id,
                             Name = p.User.Name,
-                            Email = p.User.Email,
                             Image = p.User.Image,
                             Bio = p.User.Bio
                         },
                         IsShared = false,
+                        ShareId = (int?)null,
                         SharedBy = (object?)null,
                         SharedAt = (DateTime?)null,
                         OriginalPost = (object?)null
                     })
-                    .ToList();
+                    .ToListAsync();
 
                 // Get user's shared posts
-                var sharedPosts = _context.SharedPosts
+                var sharedPosts = await _context.SharedPosts
+                    .AsNoTracking()
                     .Include(sp => sp.Post)
                         .ThenInclude(p => p.User)
                     .Include(sp => sp.User)
                     .Where(sp => sp.UserId == userId)
                     .Select(sp => new {
                         Id = sp.Id, // Use SharedPost ID for unique identification
+                        ShareId = (int?)sp.Id,
                         Content = sp.Post.Content,
                         Image = sp.Post.Image,
                         CreatedAt = sp.SharedAt, // Use share date for sorting
@@ -763,7 +1041,6 @@ namespace MemeStreamApi.controller
                         User = new {
                             Id = sp.User.Id,
                             Name = sp.User.Name,
-                            Email = sp.User.Email,
                             Image = sp.User.Image,
                             Bio = sp.User.Bio
                         },
@@ -771,7 +1048,6 @@ namespace MemeStreamApi.controller
                         SharedBy = new {
                             Id = sp.User.Id,
                             Name = sp.User.Name,
-                            Email = sp.User.Email,
                             Image = sp.User.Image,
                             Bio = sp.User.Bio
                         },
@@ -781,14 +1057,13 @@ namespace MemeStreamApi.controller
                             User = new {
                                 Id = sp.Post.User.Id,
                                 Name = sp.Post.User.Name,
-                                Email = sp.Post.User.Email,
                                 Image = sp.Post.User.Image,
                                 Bio = sp.Post.User.Bio
                             },
                             CreatedAt = sp.Post.CreatedAt
                         }
                     })
-                    .ToList();
+                    .ToListAsync();
 
                 // Combine and sort by creation/share date
                 var allPosts = originalPosts.Cast<dynamic>()
@@ -796,8 +1071,37 @@ namespace MemeStreamApi.controller
                     .OrderByDescending(p => p.CreatedAt)
                     .ToList();
 
+                var engagement = await EnrichPostEngagementAsync(
+                    allPosts.Select(post => (bool)post.IsShared ? (int)post.OriginalPost.Id : (int)post.Id).ToArray(),
+                    currentUserId);
+                var enrichedPosts = allPosts.Select(post =>
+                {
+                    var postId = (int)post.Id;
+                    var targetPostId = (bool)post.IsShared ? (int)post.OriginalPost.Id : postId;
+                    var counts = engagement[targetPostId];
+                    return new PostListItem
+                    {
+                        Id = postId,
+                        ShareId = (int?)post.ShareId,
+                        Content = (string?)post.Content,
+                        Image = (string?)post.Image,
+                        CreatedAt = (DateTime)post.CreatedAt,
+                        UserId = (int)post.UserId,
+                        User = (object?)post.User,
+                        IsShared = (bool)post.IsShared,
+                        SharedBy = (object?)post.SharedBy,
+                        SharedAt = (DateTime?)post.SharedAt,
+                        OriginalPost = (object?)post.OriginalPost,
+                        ReactionCount = counts.ReactionCount,
+                        CommentCount = counts.CommentCount,
+                        ShareCount = counts.ShareCount,
+                        UserReaction = counts.UserReaction,
+                        HasUserShared = counts.HasUserShared
+                    };
+                }).ToList();
+
                 return Ok(new { 
-                    allPosts, 
+                    allPosts = enrichedPosts,
                     posts = originalPosts, 
                     sharedPosts
                 });
@@ -813,7 +1117,6 @@ namespace MemeStreamApi.controller
         [HttpDelete("delete/{id}")]
         public async Task<IActionResult> DeletePost(int id)
         {
-            using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 var userIdClaim = User.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
@@ -893,28 +1196,16 @@ namespace MemeStreamApi.controller
                 // Save all deletions
                 await _context.SaveChangesAsync();
                 
-                // Commit the transaction
-                await transaction.CommitAsync();
-                
                 // RECALCULATE LAUGH SCORES for affected users (async, don't block response)
                 _ = Task.Run(async () =>
                 {
-                    try
+                    await using var scope = _scopeFactory.CreateAsyncScope();
+                    var laughScoreService = scope.ServiceProvider.GetRequiredService<ILaughScoreService>();
+                    foreach (var affectedUserId in affectedUserIds)
                     {
-                        foreach (var affectedUserId in affectedUserIds)
-                        {
-                            var laughScoreService = HttpContext.RequestServices.GetService<ILaughScoreService>();
-                            if (laughScoreService != null)
-                            {
-                                await laughScoreService.UpdateLaughScoreAsync(affectedUserId);
-                            }
-                        }
-                        Console.WriteLine($"LaughScore recalculated for {affectedUserIds.Count} users after post {id} deletion");
+                        await laughScoreService.UpdateLaughScoreAsync(affectedUserId);
                     }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"Error recalculating LaughScores after post deletion: {ex.Message}");
-                    }
+                    Console.WriteLine($"LaughScore recalculated for {affectedUserIds.Count} users after post {id} deletion");
                 });
 
                 return Ok(new { 
@@ -931,7 +1222,6 @@ namespace MemeStreamApi.controller
             }
             catch (System.Exception ex)
             {
-                await transaction.RollbackAsync();
                 Console.WriteLine($"Error deleting post: {ex.Message}");
                 return BadRequest(new { 
                     error = "Failed to delete post", 
@@ -962,8 +1252,11 @@ namespace MemeStreamApi.controller
                     return NotFound("Post not found or you don't have permission to edit it.");
                 }
 
-                // Perform meme detection on the updated content (same validation as create)
-                if (!string.IsNullOrWhiteSpace(postDto.Content) || !string.IsNullOrWhiteSpace(postDto.Image))
+                var approvalKey = GetMemeApprovalCacheKey(userId, postDto);
+                var hasCachedApproval = _memoryCache.TryGetValue(approvalKey, out bool cachedApproval) && cachedApproval;
+
+                // Perform meme detection on the updated content unless the user just passed a vibe check.
+                if (!hasCachedApproval && (!string.IsNullOrWhiteSpace(postDto.Content) || !string.IsNullOrWhiteSpace(postDto.Image)))
                 {
                     var memeDetectionRequest = new MemeDetectionRequest
                     {
@@ -994,6 +1287,10 @@ namespace MemeStreamApi.controller
                     
                     if (!memeDetectionResult.Success)
                     {
+                        if (memeDetectionResult.IsRateLimited)
+                        {
+                            return StatusCode(429, new { error = "Meme detector quota exceeded. Please try again later." });
+                        }
                         return BadRequest(new { 
                             error = "Meme detection failed", 
                             details = memeDetectionResult.Error,
@@ -1012,7 +1309,7 @@ namespace MemeStreamApi.controller
                         });
                     }
                 }
-                else
+                else if (string.IsNullOrWhiteSpace(postDto.Content) && string.IsNullOrWhiteSpace(postDto.Image))
                 {
                     return BadRequest(new { 
                         error = "No content provided", 
@@ -1026,6 +1323,7 @@ namespace MemeStreamApi.controller
                 // Note: We don't update CreatedAt as it should remain the original creation time
 
                 await _context.SaveChangesAsync();
+                _memoryCache.Remove(approvalKey);
 
                 return Ok(new { 
                     message = "Meme successfully upgraded to premium edition! ✨",

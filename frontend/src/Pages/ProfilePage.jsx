@@ -5,8 +5,8 @@ import api from "../utils/axios";
 import feedService from "../services/feedService";
 import laughScoreService from "../services/laughScoreService";
 import { PostCard } from "../components/PostCard";
+import { EditPostModal } from "../components/EditPostModal";
 import { ConfirmationModal } from "../components/ConfirmationModal";
-import { Navbar } from "../components/Navbar";
 import ProfileEditModal from "../components/ProfileEditModal";
 import toast from "react-hot-toast";
 import {
@@ -26,6 +26,7 @@ export const ProfilePage = () => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("posts");
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [editingPost, setEditingPost] = useState(null);
   // for confirmation modal:
   const [confirmState, setConfirmState] = useState({
     isOpen: false,
@@ -37,21 +38,17 @@ export const ProfilePage = () => {
   });
   const [isConfirming, setIsConfirming] = useState(false);
 
-  const { isVerified, loading: verifyLoading } = useContext(VerifyContext);
+  const { isVerified, loading: verifyLoading, user: contextUser, updateUser } = useContext(VerifyContext);
   const navigate = useNavigate();
 
   const fetchUserData = useCallback(async () => {
     try {
       setLoading(true);
-      const [userRes, postsRes, laughScoreRes, leaderboardRes] = await Promise.all([
-        api.get("/User/profile"),
+      const [postsRes, laughScoreRes, leaderboardRes] = await Promise.all([
         feedService.getUserPosts(),
         laughScoreService.getDetailedScore(),
         laughScoreService.getLeaderboard(10)
       ]);
-      
-      console.log("Profile user data:", userRes.data);
-      setUser(userRes.data);
       
       if (postsRes.success) {
         setPosts(postsRes.data.allPosts || []);
@@ -116,9 +113,8 @@ export const ProfilePage = () => {
   // Handle profile update from the modal
   const handleProfileUpdate = useCallback((updatedUser) => {
     setUser(updatedUser);
-    // Optionally refresh user data to ensure consistency
-    // fetchUserData();
-  }, []);
+    updateUser(updatedUser);
+  }, [updateUser]);
 
   const handleDeletePost = useCallback(async (postId) => {
     setConfirmState({
@@ -168,9 +164,9 @@ export const ProfilePage = () => {
     setConfirmState({ isOpen: false });
   };
 
-  const handleEditPost = useCallback((postId, currentContent) => {
-    alert(`Editing Post ID: ${postId}\nCurrent Content: ${currentContent}`);
-  }, []);
+  const handleEditPost = useCallback((postId) => {
+    setEditingPost(posts.find((post) => post.id === postId) || null);
+  }, [posts]);
 
   const openEditModal = useCallback(() => {
     setIsEditModalOpen(true);
@@ -187,6 +183,10 @@ export const ProfilePage = () => {
       fetchUserData();
     }
   }, [isVerified, fetchUserData]);
+
+  useEffect(() => {
+    if (contextUser) setUser(contextUser);
+  }, [contextUser]);
 
   if (verifyLoading || isVerified === null) {
     return (
@@ -213,7 +213,6 @@ export const ProfilePage = () => {
 
   return (
     <div className="bg-base-300 min-h-screen">
-      <Navbar />
       <div className="max-w-6xl mx-auto pt-16 sm:pt-18 md:pt-20 px-2 sm:px-4 lg:px-6">
         <div className="bg-base-200 shadow-lg rounded-lg sm:rounded-b-lg">
           <div className="p-3 sm:p-4 md:p-6">
@@ -235,6 +234,15 @@ export const ProfilePage = () => {
                 <p className="text-base-content/60 mt-1 text-xs xs:text-sm sm:text-base truncate">{user.email}</p>
                 {user.bio && (
                   <p className="text-base-content/80 mt-2 sm:mt-3 max-w-full sm:max-w-lg text-xs xs:text-sm sm:text-base leading-relaxed">{user.bio}</p>
+                )}
+                {user.createdAt && !Number.isNaN(Date.parse(user.createdAt)) && (
+                  <p className="text-base-content/60 mt-1 text-xs sm:text-sm">
+                    Member since {new Date(user.createdAt).toLocaleDateString('en-US', {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric',
+                    })}
+                  </p>
                 )}
               </div>
 
@@ -292,7 +300,7 @@ export const ProfilePage = () => {
               ) : (
                 posts?.map((post) => (
                   <PostCard
-                    key={`${post.isShared ? "shared" : "post"}-${post.id}`}
+                    key={post.isShared ? `shared-${post.shareId ?? post.id}-${post.sharedBy?.id ?? ''}` : `post-${post.id}`}
                     post={post}
                     currentUser={user}
                     onEdit={handleEditPost}
@@ -322,11 +330,11 @@ export const ProfilePage = () => {
                   <div>
                     <h3 className="font-medium text-base-content mb-2 text-xs sm:text-sm md:text-base">Member Since</h3>
                     <p className="text-base-content/70 text-xs sm:text-sm md:text-base">
-                      {new Date(user.createdAt).toLocaleDateString('en-US', {
+                      {user.createdAt && !Number.isNaN(Date.parse(user.createdAt)) ? new Date(user.createdAt).toLocaleDateString('en-US', {
                         year: 'numeric',
                         month: 'long',
                         day: 'numeric'
-                      }) || "Recently joined"}
+                      }) : "Recently joined"}
                     </p>
                   </div>
                 </div>
@@ -497,6 +505,12 @@ export const ProfilePage = () => {
         onClose={() => setIsEditModalOpen(false)}
         currentUser={user}
         onUpdate={handleProfileUpdate}
+      />
+      <EditPostModal
+        isOpen={Boolean(editingPost)}
+        onClose={() => setEditingPost(null)}
+        post={editingPost}
+        onSuccess={fetchUserData}
       />
     </div>
   );

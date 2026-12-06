@@ -19,6 +19,7 @@ namespace MemeStreamApi.services
         private readonly string _modelName;
         private readonly HttpClient _httpClient;
         private readonly ILogger<MemeDetectionService> _logger;
+        private bool _lastCallWasRateLimited;
         private static int _currentKeyIndex = 0;
         private static readonly object _lockObject = new object();
 
@@ -26,6 +27,7 @@ namespace MemeStreamApi.services
         {
             _httpClient = httpClient;
             _logger = logger;
+            _httpClient.Timeout = TimeSpan.FromSeconds(25);
             _apiKeys = LoadApiKeys();
             var configuredModel = Environment.GetEnvironmentVariable("MODEL_NAME")?.Trim();
             _modelName = string.IsNullOrEmpty(configuredModel) ? "gemini-3.8-flash" : configuredModel;
@@ -115,8 +117,7 @@ namespace MemeStreamApi.services
                     };
                 }
 
-                // Detect language if not provided
-                string language = request.Language ?? await DetectLanguageAsync(request.Text);
+                var language = request.Language ?? "auto-detect";
 
                 // Create the analysis prompt
                 string prompt = CreateAnalysisPrompt(request, language);
@@ -129,7 +130,8 @@ namespace MemeStreamApi.services
                     return new MemeDetectionResponse
                     {
                         Success = false,
-                        Error = "Failed to get response from Gemini API"
+                        Error = "Failed to get response from Gemini API",
+                        IsRateLimited = _lastCallWasRateLimited
                     };
                 }
 
@@ -199,7 +201,8 @@ namespace MemeStreamApi.services
                     return new MemeDetectionResponse
                     {
                         Success = false,
-                        Error = "Failed to get response from Gemini API for image analysis"
+                        Error = "Failed to get response from Gemini API for image analysis",
+                        IsRateLimited = _lastCallWasRateLimited
                     };
                 }
 
@@ -247,17 +250,12 @@ namespace MemeStreamApi.services
                     };
                 }
 
-                // Get separate analyses
-                var textAnalysis = !string.IsNullOrEmpty(request.Text) ? 
-                    await AnalyzeTextAsync(new MemeDetectionRequest { Text = request.Text, Language = request.Language }) : null;
-                
-                var imageAnalysis = !string.IsNullOrEmpty(request.ImageUrl) ? 
-                    await AnalyzeImageAsync(new MemeDetectionRequest { ImageUrl = request.ImageUrl, DetectionMode = "image" }) : null;
+                if (string.IsNullOrWhiteSpace(request.ImageUrl))
+                {
+                    return await AnalyzeTextAsync(request);
+                }
 
-                // Create combined analysis prompt
-                string prompt = CreateCombinedAnalysisPrompt(request, textAnalysis?.Result, imageAnalysis?.Result);
-
-                // Call Gemini API with combined context
+                var prompt = CreateCombinedAnalysisPrompt(request, null, null);
                 var geminiResponse = await CallGeminiAPIWithImageAsync(prompt, request.ImageUrl);
 
                 if (geminiResponse == null)
@@ -265,12 +263,13 @@ namespace MemeStreamApi.services
                     return new MemeDetectionResponse
                     {
                         Success = false,
-                        Error = "Failed to get response from Gemini API for combined analysis"
+                        Error = "Failed to get response from Gemini API for combined analysis",
+                        IsRateLimited = _lastCallWasRateLimited
                     };
                 }
 
                 // Parse and combine results
-                var result = ParseCombinedAnalysisResponse(geminiResponse, textAnalysis?.Result, imageAnalysis?.Result);
+                var result = ParseCombinedAnalysisResponse(geminiResponse, null, null);
                 result.DetectionMode = "combined";
 
                 return new MemeDetectionResponse
@@ -325,6 +324,7 @@ Please analyze this text and respond with ONLY a valid JSON object containing th
 {{
   ""isMeme"": boolean,
   ""memeProbability"": number (0.0 to 1.0),
+  ""detectedLanguage"": ""language name"",
   ""humorScore"": number (0.0 to 10.0),
   ""sentiment"": string (positive/negative/neutral),
   ""memeReferences"": [""array of meme references found""],
@@ -345,6 +345,7 @@ Respond with ONLY the JSON object, no additional text.";
 
         private async Task<string?> CallGeminiAPIWithRetryAsync(string prompt, int maxRetries = -1)
         {
+            _lastCallWasRateLimited = false;
             // If maxRetries is -1, use the number of available API keys
             if (maxRetries == -1)
                 maxRetries = _apiKeys.Count;
@@ -377,6 +378,7 @@ Respond with ONLY the JSON object, no additional text.";
                     // Check if it's a rate limit error or retryable error
                     if (result.IsRateLimited)
                     {
+                        _lastCallWasRateLimited = true;
                         _logger.LogWarning("Rate limit hit on API key #{KeyIndex}, attempt {Attempt}. Error: {Error}", 
                             (_currentKeyIndex % _apiKeys.Count) + 1, attempt + 1, result.ErrorMessage);
                         
@@ -452,20 +454,22 @@ Respond with ONLY the JSON object, no additional text.";
                         temperature = 0.3,
                         topK = 40,
                         topP = 0.95,
-                        maxOutputTokens = 2048
+                        maxOutputTokens = 2048,
+                        responseMimeType = "application/json"
                     }
                 };
 
                 var json = JsonSerializer.Serialize(request);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                _httpClient.DefaultRequestHeaders.Clear();
-                _httpClient.DefaultRequestHeaders.Add("x-goog-api-key", apiKey);
-
-                var response = await _httpClient.PostAsync(
-                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent",
-                    content
-                );
+                using var apiRequest = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent")
+                {
+                    Content = content
+                };
+                apiRequest.Headers.Add("x-goog-api-key", apiKey);
+                using var response = await _httpClient.SendAsync(apiRequest);
 
                 var responseContent = await response.Content.ReadAsStringAsync();
 
@@ -536,7 +540,11 @@ Respond with ONLY the JSON object, no additional text.";
                     {
                         IsMeme = parsed?.GetValueOrDefault("isMeme").GetBoolean() ?? false,
                         MemeProbability = parsed?.GetValueOrDefault("memeProbability").GetDouble() ?? 0.0,
-                        DetectedLanguage = language,
+                        DetectedLanguage = parsed != null &&
+                            parsed.TryGetValue("detectedLanguage", out var detectedLanguage) &&
+                            detectedLanguage.ValueKind == JsonValueKind.String
+                                ? detectedLanguage.GetString() ?? language
+                                : language,
                         HumorScore = parsed?.GetValueOrDefault("humorScore").GetDouble() ?? 0.0,
                         Sentiment = parsed?.GetValueOrDefault("sentiment").GetString() ?? "neutral",
                         MemeReferences = ParseArray(parsed?.GetValueOrDefault("memeReferences")),
@@ -617,11 +625,22 @@ Please provide a combined analysis in JSON format:
   ""isMeme"": boolean,
   ""memeProbability"": number (0.0 to 1.0),
   ""combinedConfidence"": number (0.0 to 1.0),
+  ""detectedLanguage"": ""language name"",
   ""humorScore"": number (0.0 to 10.0),
   ""textImageAlignment"": number (0.0 to 1.0),
   ""sentiment"": ""positive/negative/neutral"",
   ""memeReferences"": [""array of meme references""],
   ""culturalContexts"": [""array of cultural contexts""],
+  ""keywords"": [""array of relevant keywords""],
+  ""imageAnalysis"": {{
+    ""containsMemeElements"": boolean,
+    ""visualHumorScore"": number (0.0 to 10.0),
+    ""detectedObjects"": [""array of detected objects""],
+    ""detectedText"": [""array of text found in the image""],
+    ""visualMemeTypes"": [""array of meme formats""],
+    ""imageDescription"": ""description"",
+    ""textImageAlignment"": number (0.0 to 1.0)
+  }},
   ""analysis"": ""detailed combined analysis""
 }}
 
@@ -637,11 +656,12 @@ Respond with ONLY the JSON object, no additional text.";
 
         private async Task<string?> CallGeminiAPIWithImageAsync(string prompt, string imageUrl)
         {
+            _lastCallWasRateLimited = false;
             // Convert image to base64 once (outside the retry loop to avoid repeated downloads)
-            string imageBase64;
+            (string Base64, string MimeType) imagePayload;
             try
             {
-                imageBase64 = await GetImageAsBase64Async(imageUrl);
+                imagePayload = await GetImageAsBase64Async(imageUrl);
             }
             catch (Exception ex)
             {
@@ -664,7 +684,7 @@ Respond with ONLY the JSON object, no additional text.";
                         break;
                     }
 
-                    var result = await CallGeminiAPIWithImageAsync(prompt, imageBase64, currentApiKey);
+                    var result = await CallGeminiAPIWithImageAsync(prompt, imagePayload.Base64, imagePayload.MimeType, currentApiKey);
                     
                     if (result.Success)
                     {
@@ -679,6 +699,7 @@ Respond with ONLY the JSON object, no additional text.";
                     // Check if it's a rate limit error
                     if (result.IsRateLimited)
                     {
+                        _lastCallWasRateLimited = true;
                         _logger.LogWarning("Rate limit hit on image API key #{KeyIndex}, attempt {Attempt}. Error: {Error}", 
                             (_currentKeyIndex % _apiKeys.Count) + 1, attempt + 1, result.ErrorMessage);
                         
@@ -719,7 +740,7 @@ Respond with ONLY the JSON object, no additional text.";
             return null;
         }
 
-        private async Task<GeminiApiResult> CallGeminiAPIWithImageAsync(string prompt, string imageBase64, string apiKey)
+        private async Task<GeminiApiResult> CallGeminiAPIWithImageAsync(string prompt, string imageBase64, string mimeType, string apiKey)
         {
             try
             {
@@ -734,7 +755,7 @@ Respond with ONLY the JSON object, no additional text.";
                                 new { text = prompt },
                                 new { 
                                     inline_data = new {
-                                        mime_type = "image/jpeg", // Cloudinary usually serves as JPEG
+                                        mime_type = mimeType,
                                         data = imageBase64
                                     }
                                 }
@@ -746,20 +767,22 @@ Respond with ONLY the JSON object, no additional text.";
                         temperature = 0.3,
                         topK = 40,
                         topP = 0.95,
-                        maxOutputTokens = 2048
+                        maxOutputTokens = 2048,
+                        responseMimeType = "application/json"
                     }
                 };
 
                 var json = JsonSerializer.Serialize(request);
                 var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-                _httpClient.DefaultRequestHeaders.Clear();
-                _httpClient.DefaultRequestHeaders.Add("x-goog-api-key", apiKey);
-
-                var response = await _httpClient.PostAsync(
-                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent",
-                    content
-                );
+                using var apiRequest = new HttpRequestMessage(
+                    HttpMethod.Post,
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{_modelName}:generateContent")
+                {
+                    Content = content
+                };
+                apiRequest.Headers.Add("x-goog-api-key", apiKey);
+                using var response = await _httpClient.SendAsync(apiRequest);
 
                 var responseContent = await response.Content.ReadAsStringAsync();
 
@@ -803,12 +826,31 @@ Respond with ONLY the JSON object, no additional text.";
             }
         }
 
-        private async Task<string> GetImageAsBase64Async(string imageUrl)
+        private async Task<(string Base64, string MimeType)> GetImageAsBase64Async(string imageUrl)
         {
             try
             {
-                var imageBytes = await _httpClient.GetByteArrayAsync(imageUrl);
-                return Convert.ToBase64String(imageBytes);
+                var downloadUrl = imageUrl;
+                if (Uri.TryCreate(imageUrl, UriKind.Absolute, out var imageUri) &&
+                    imageUri.Host.EndsWith("cloudinary.com", StringComparison.OrdinalIgnoreCase) &&
+                    imageUri.AbsolutePath.Contains("/image/upload/", StringComparison.Ordinal))
+                {
+                    downloadUrl = imageUrl.Replace(
+                        "/image/upload/",
+                        "/image/upload/w_1024,c_limit,q_auto,f_auto/",
+                        StringComparison.Ordinal);
+                }
+
+                using var response = await _httpClient.GetAsync(downloadUrl);
+                response.EnsureSuccessStatusCode();
+                var mimeType = response.Content.Headers.ContentType?.MediaType;
+                if (string.IsNullOrWhiteSpace(mimeType) || !mimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidOperationException("The image URL did not return an image content type.");
+                }
+
+                var imageBytes = await response.Content.ReadAsByteArrayAsync();
+                return (Convert.ToBase64String(imageBytes), mimeType);
             }
             catch (Exception ex)
             {
@@ -887,19 +929,37 @@ Respond with ONLY the JSON object, no additional text.";
                         MemeProbability = parsed?.GetValueOrDefault("memeProbability").GetDouble() ?? 0.0,
                         CombinedConfidence = parsed?.GetValueOrDefault("combinedConfidence").GetDouble() ?? 0.0,
                         HumorScore = parsed?.GetValueOrDefault("humorScore").GetDouble() ?? 0.0,
-                        DetectedLanguage = textResult?.DetectedLanguage ?? "Unknown",
+                        DetectedLanguage = parsed.TryGetValue("detectedLanguage", out var detectedLanguage) &&
+                            detectedLanguage.ValueKind == JsonValueKind.String
+                                ? detectedLanguage.GetString() ?? "Unknown"
+                                : textResult?.DetectedLanguage ?? "Unknown",
                         Sentiment = parsed?.GetValueOrDefault("sentiment").GetString() ?? "neutral",
                         MemeReferences = ParseArray(parsed?.GetValueOrDefault("memeReferences")),
                         CulturalContexts = ParseArray(parsed?.GetValueOrDefault("culturalContexts")),
+                        Keywords = ParseArray(parsed?.GetValueOrDefault("keywords")),
                         Analysis = parsed?.GetValueOrDefault("analysis").GetString() ?? "",
                         DetectionMode = "combined"
                     };
 
-                    // Merge image analysis if available
+                    // Use the multimodal response directly when no separate image result exists.
                     if (imageResult?.ImageAnalysis != null)
                     {
                         result.ImageAnalysis = imageResult.ImageAnalysis;
                         result.ImageAnalysis.TextImageAlignment = parsed?.GetValueOrDefault("textImageAlignment").GetDouble() ?? 0.0;
+                    }
+                    else if (parsed.TryGetValue("imageAnalysis", out var imageElement) &&
+                             imageElement.ValueKind == JsonValueKind.Object)
+                    {
+                        result.ImageAnalysis = new ImageAnalysisResult
+                        {
+                            ContainsMemeElements = imageElement.TryGetProperty("containsMemeElements", out var containsMeme) && containsMeme.GetBoolean(),
+                            VisualHumorScore = imageElement.TryGetProperty("visualHumorScore", out var visualHumor) ? visualHumor.GetDouble() : 0.0,
+                            DetectedObjects = imageElement.TryGetProperty("detectedObjects", out var objects) ? ParseArray(objects) : new(),
+                            DetectedText = imageElement.TryGetProperty("detectedText", out var detectedText) ? ParseArray(detectedText) : new(),
+                            VisualMemeTypes = imageElement.TryGetProperty("visualMemeTypes", out var memeTypes) ? ParseArray(memeTypes) : new(),
+                            ImageDescription = imageElement.TryGetProperty("imageDescription", out var description) ? description.GetString() ?? string.Empty : string.Empty,
+                            TextImageAlignment = imageElement.TryGetProperty("textImageAlignment", out var alignment) ? alignment.GetDouble() : 0.0
+                        };
                     }
 
                     // Combine keywords from both analyses
@@ -956,6 +1016,22 @@ Respond with ONLY the JSON object, no additional text.";
                 }
             }
             
+            return result;
+        }
+
+        private List<string> ParseArray(JsonElement element)
+        {
+            var result = new List<string>();
+            if (element.ValueKind != JsonValueKind.Array) return result;
+
+            foreach (var item in element.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    result.Add(item.GetString() ?? string.Empty);
+                }
+            }
+
             return result;
         }
     }

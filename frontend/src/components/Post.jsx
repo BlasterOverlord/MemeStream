@@ -4,9 +4,14 @@ import { useContext } from "react";
 import { VerifyContext } from "../../context/create_verify_context.jsx";
 import { useNavigate } from "react-router-dom";
 import ImageUpload from "./ImageUpload";
+import LoadingSpinner from "./LoadingSpinner";
+import { useQueryClient } from "@tanstack/react-query";
+import { enhancedFeedKeys } from "../hooks/useEnhancedFeed";
+import { feedKeys } from "../hooks/useFeedQuery";
 
 export const Post = ({ onSuccess }) => {
-  const { isVerified, verifyUser, loading } = useContext(VerifyContext);
+  const { isVerified, loading } = useContext(VerifyContext);
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const [FormData, setFormData] = useState({
     content: "",
@@ -16,10 +21,8 @@ export const Post = ({ onSuccess }) => {
   const [memeCheckResult, setMemeCheckResult] = useState(null);
   const [isCheckingMeme, setIsCheckingMeme] = useState(false);
   const [postStatus, setPostStatus] = useState("");
-
-  useEffect(() => {
-    verifyUser();
-  }, []);
+  const [postStatusType, setPostStatusType] = useState("info");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     if (!isVerified && !loading) {
@@ -30,11 +33,13 @@ export const Post = ({ onSuccess }) => {
   const handleMemeCheck = async () => {
     if (!FormData.content.trim() && !FormData.image.trim()) {
       setPostStatus("Bruh, at least give me something to work with! 🤷‍♂️");
+      setPostStatusType("error");
       return;
     }
 
     setIsCheckingMeme(true);
     setPostStatus("Running the meme detector... *robot noises* 🤖");
+    setPostStatusType("info");
 
     try {
       const response = await api.post("/Post/check-meme", FormData, {
@@ -57,17 +62,22 @@ export const Post = ({ onSuccess }) => {
       }[analysisMode] || "❓ Analysis";
 
       if (!response.data.isMeme) {
+        setPostStatusType("error");
         setPostStatus(
           `${analysisTypeText}: ${response.data.message || "That's not it, chief! This ain't meme-worthy content 😬"}`
         );
       } else {
+        setPostStatusType("success");
         setPostStatus(
           `${analysisTypeText}: ${response.data.message || "YESSS! 🔥 This is prime meme material, ready to go viral!"}`
         );
       }
     } catch (error) {
       console.error("Error checking meme:", error);
-      setPostStatus("Oops! The meme detector had a brain fart. Try again? 🤔");
+      setPostStatus(error.response?.status === 429
+        ? "The meme detector is out of free checks for now. Please try again later."
+        : error.response?.data?.error || "Oops! The meme detector had a brain fart. Try again? 🤔");
+      setPostStatusType("error");
       setMemeCheckResult(null);
     } finally {
       setIsCheckingMeme(false);
@@ -77,13 +87,16 @@ export const Post = ({ onSuccess }) => {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    if (!memeCheckResult || !memeCheckResult.isMeme) {
+    if (isSubmitting || !memeCheckResult || !memeCheckResult.isMeme) {
       setPostStatus("Hold up! Make sure your content passes the vibe check first! ✋");
+      setPostStatusType("error");
       return;
     }
 
+    setIsSubmitting(true);
     try {
       setPostStatus("Uploading your masterpiece to the meme verse... 🚀");
+      setPostStatusType("info");
       const response = await api.post("/Post/create", FormData, {
         headers: {
           "Content-Type": "application/json",
@@ -93,19 +106,19 @@ export const Post = ({ onSuccess }) => {
 
       console.log("Post created:", response.data);
       setPostStatus("BOOM! 💥 Your meme is live and ready to break the internet!");
+      setPostStatusType("success");
 
       // Reset form
       setFormData({ content: "", image: "" });
       setUploadedImageData(null);
       setMemeCheckResult(null);
       
-      // Call success callback if provided (for mobile modal)
-      if (onSuccess) {
-        setTimeout(() => onSuccess(), 1000);
-      }
-      
-      // Reload the page to show new post
-      setTimeout(() => window.location.reload(), 1500);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: enhancedFeedKeys.all }),
+        queryClient.invalidateQueries({ queryKey: feedKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: ["userPosts"] }),
+      ]);
+      onSuccess?.();
     } catch (error) {
       console.error("Error creating post:", error);
       if (error.response?.data?.error === "Non-meme content detected") {
@@ -118,22 +131,32 @@ export const Post = ({ onSuccess }) => {
         }[analysisMode] || "❓";
         
         setPostStatus(`Post rejected! (${analysisTypeText} Analysis): Only fire memes allowed here! 🚫🔥`);
+        setPostStatusType("error");
       } else {
-        setPostStatus("Uh oh! Something went wrong. Even the memes are having tech issues 😅");
+        setPostStatus(error.response?.status === 429
+          ? "The meme detector is out of free checks for now. Please try again later."
+          : error.response?.data?.error || "Uh oh! Something went wrong. Even the memes are having tech issues 😅");
+        setPostStatusType("error");
       }
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   // Handle image upload
   const handleImageUpload = (imageData) => {
     setUploadedImageData(imageData);
-    setFormData({ ...FormData, image: imageData.url });
+    setFormData((previous) => ({ ...previous, image: imageData.url }));
+    setMemeCheckResult(null);
+    setPostStatus("");
   };
 
   // Handle image removal
   const handleImageRemove = () => {
     setUploadedImageData(null);
-    setFormData({ ...FormData, image: "" });
+    setFormData((previous) => ({ ...previous, image: "" }));
+    setMemeCheckResult(null);
+    setPostStatus("");
   };
 
 return (
@@ -151,8 +174,9 @@ return (
         className="textarea textarea-bordered w-full min-h-[6rem] sm:min-h-[7rem] resize-none text-base p-3"
         placeholder="Drop your spiciest meme or roast the day away... 🔥"
         value={FormData.content}
+        disabled={isSubmitting || isCheckingMeme}
         onChange={(e) => {
-          setFormData({ ...FormData, content: e.target.value });
+          setFormData((previous) => ({ ...previous, content: e.target.value }));
           setMemeCheckResult(null);
           setPostStatus("");
         }}
@@ -168,6 +192,7 @@ return (
         onImageUpload={handleImageUpload}
         currentImageUrl={FormData.image}
         onImageRemove={handleImageRemove}
+        disabled={isSubmitting || isCheckingMeme}
       />
       {uploadedImageData && (
         <div className="mt-2 text-xs text-base-content/60">
@@ -184,9 +209,9 @@ return (
         <button
           type="button"
           onClick={handleMemeCheck}
-          disabled={isCheckingMeme || (!FormData.content.trim() && !FormData.image.trim())}
+          disabled={isCheckingMeme || isSubmitting || (!FormData.content.trim() && !FormData.image.trim())}
           className={`btn w-full text-base sm:text-lg font-semibold transition-all duration-200 ${
-            isCheckingMeme || (!FormData.content.trim() && !FormData.image.trim())
+            isCheckingMeme || isSubmitting || (!FormData.content.trim() && !FormData.image.trim())
               ? "btn-disabled"
               : "btn-outline btn-primary hover:scale-105"
           }`}
@@ -210,15 +235,21 @@ return (
       {/* Create Post Button */}
       <div className="flex flex-col gap-1">
         <button
+          type="button"
           onClick={handleSubmit}
-          disabled={!memeCheckResult || !memeCheckResult.isMeme}
+          disabled={isSubmitting || isCheckingMeme || !memeCheckResult || !memeCheckResult.isMeme}
           className={`btn w-full text-base sm:text-lg font-semibold transition-all duration-200 ${
-            !memeCheckResult || !memeCheckResult.isMeme
+            isSubmitting || isCheckingMeme || !memeCheckResult || !memeCheckResult.isMeme
               ? "btn-disabled"
               : "btn-primary hover:scale-105"
           }`}
         >
-          Drop the Fire 🚀
+          {isSubmitting ? (
+            <>
+              <LoadingSpinner size="sm" label="Uploading post" />
+              Posting...
+            </>
+          ) : "Drop the Fire 🚀"}
         </button>
         {(!memeCheckResult || !memeCheckResult.isMeme) && (
           <p className="text-sm text-base-content/60 pl-1">
@@ -232,14 +263,7 @@ return (
     {postStatus && (
       <div className="mt-6">
         <div
-          className={`alert text-sm sm:text-base font-medium ${
-            postStatus.includes("successfully")
-              ? "alert-success"
-              : postStatus.includes("not a meme") ||
-                postStatus.includes("blocked")
-              ? "alert-error"
-              : "alert-info"
-          }`}
+          className={`alert text-sm sm:text-base font-medium alert-${postStatusType}`}
         >
           <span>{postStatus}</span>
         </div>

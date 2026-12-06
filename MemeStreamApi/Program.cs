@@ -8,6 +8,7 @@ using Microsoft.OpenApi;
 using MemeStreamApi.services;
 using MemeStreamApi.hubs;
 using Microsoft.AspNetCore.SignalR;
+using Npgsql;
 
 Env.Load();
 var builder = WebApplication.CreateBuilder(args);
@@ -116,8 +117,26 @@ builder.Services.Configure<Microsoft.AspNetCore.ResponseCompression.BrotliCompre
 
 builder.Services.AddControllers();
 builder.Services.AddHttpClient();
+builder.Services.AddMemoryCache();
+var postgresOptions = new NpgsqlConnectionStringBuilder(connectionString);
+if (!postgresOptions.ContainsKey("Max Auto Prepare"))
+{
+    postgresOptions.MaxAutoPrepare = 0;
+}
+if (!postgresOptions.ContainsKey("Keepalive"))
+{
+    postgresOptions.KeepAlive = 30;
+}
+if (!postgresOptions.ContainsKey("Connection Idle Lifetime"))
+{
+    postgresOptions.ConnectionIdleLifetime = 60;
+}
 builder.Services.AddDbContext<MemeStreamDbContext>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsql(postgresOptions.ConnectionString, npgsql =>
+        npgsql.EnableRetryOnFailure(
+            maxRetryCount: 3,
+            maxRetryDelay: TimeSpan.FromSeconds(5),
+            errorCodesToAdd: null)));
 
 // Register meme detection service
 builder.Services.AddScoped<IMemeDetectionService, MemeDetectionService>();

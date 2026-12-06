@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import { FaHeart, FaComment, FaUserPlus, FaAt, FaShare, FaUsers, FaBell, FaEllipsisV, FaTrash, FaCheck, FaCheckDouble, FaLaughSquint } from 'react-icons/fa';
-import { Navbar } from '../components/Navbar';
+import { useNavigate } from 'react-router-dom';
 
 const NotificationsPage = () => {
+  const navigate = useNavigate();
   const {
     notifications,
     isLoading,
@@ -70,7 +71,7 @@ const NotificationsPage = () => {
     }
     
     if (notification.actionUrl) {
-      window.location.href = notification.actionUrl;
+      navigate(notification.actionUrl);
     }
   };
 
@@ -88,7 +89,6 @@ const NotificationsPage = () => {
 
   return (
     <div className="min-h-screen bg-base-200">
-      <Navbar />
 
       <div className="pt-16 sm:pt-18 md:pt-20 pb-4 sm:pb-6 md:pb-8">
         <div className="max-w-4xl mx-auto px-3 sm:px-4 lg:px-6">

@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useContext } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { VerifyContext } from "../../context/create_verify_context";
-import { Navbar } from "./Navbar";
 import { PostCard } from "./PostCard";
 import api from "../utils/axios";
+import feedService from "../services/feedService";
+import { EditPostModal } from "./EditPostModal";
 import laughScoreService from "../services/laughScoreService";
 import {
   FaUserPlus,
@@ -22,13 +23,13 @@ import toast from "react-hot-toast";
 export const PublicProfile = () => {
   const { userId } = useParams();
   const navigate = useNavigate();
-  const { isVerified, loading: verifyLoading } = useContext(VerifyContext);
+  const { isVerified, loading: verifyLoading, user: currentUser } = useContext(VerifyContext);
   
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [posts, setPosts] = useState([]);
-  const [currentUser, setCurrentUser] = useState(null);
+  const [editingPost, setEditingPost] = useState(null);
   const [activeTab, setActiveTab] = useState("posts");
   const [laughScore, setLaughScore] = useState(null);
   const [leaderboard, setLeaderboard] = useState([]);
@@ -41,19 +42,9 @@ export const PublicProfile = () => {
 
   useEffect(() => {
     if (isVerified && userId) {
-      fetchCurrentUser();
       fetchProfile();
     }
   }, [isVerified, userId]);
-
-  const fetchCurrentUser = async () => {
-    try {
-      const userRes = await api.get("/User/profile");
-      setCurrentUser(userRes.data);
-    } catch (error) {
-      console.error("Error fetching current user data:", error);
-    }
-  };
 
   const fetchProfile = async () => {
     try {
@@ -97,6 +88,32 @@ export const PublicProfile = () => {
     } catch (error) {
       console.error("Error fetching posts:", error);
       setPosts([]);
+    }
+  };
+
+  const handleEditPost = (postId) => {
+    setEditingPost(posts.find((post) => post.id === postId) || null);
+  };
+
+  const handleDeletePost = async (postId) => {
+    if (!window.confirm("Are you sure you want to delete this post?")) return;
+    const result = await feedService.deletePost(postId);
+    if (result.success) {
+      toast.success("Post deleted successfully");
+      await fetchPosts();
+    } else {
+      toast.error(result.error || "Failed to delete post");
+    }
+  };
+
+  const handleUnsharePost = async (postId) => {
+    if (!window.confirm("Are you sure you want to unshare this post?")) return;
+    const result = await feedService.unsharePost(postId);
+    if (result.success) {
+      toast.success("Post unshared successfully");
+      await fetchPosts();
+    } else {
+      toast.error(result.error || "Failed to unshare post");
     }
   };
 
@@ -245,7 +262,6 @@ export const PublicProfile = () => {
   if (loading) {
     return (
       <div className="min-h-screen bg-base-200">
-        <Navbar />
         <div className="flex justify-center items-center min-h-screen">
           <div className="loading loading-bars loading-lg text-primary"></div>
         </div>
@@ -256,7 +272,6 @@ export const PublicProfile = () => {
   if (!profile) {
     return (
       <div className="min-h-screen bg-base-200">
-        <Navbar />
         <div className="flex justify-center items-center min-h-screen">
           <div className="text-center">
             <h2 className="text-2xl font-bold text-base-content mb-4">User Not Found</h2>
@@ -272,7 +287,6 @@ export const PublicProfile = () => {
 
   return (
     <div className="bg-base-300 min-h-screen">
-      <Navbar />
       <div className="max-w-6xl mx-auto pt-16 sm:pt-18 md:pt-20 px-2 sm:px-4 lg:px-6">
         <div className="bg-base-200 shadow-lg rounded-lg sm:rounded-b-lg">
           <div className="p-3 sm:p-4 md:p-6">
@@ -291,7 +305,15 @@ export const PublicProfile = () => {
 
               <div className="text-center sm:text-left flex-1 min-w-0">
                 <h1 className="text-xl xs:text-2xl sm:text-3xl md:text-4xl font-bold text-base-content break-words">{profile.name}</h1>
-                <p className="text-base-content/60 mt-1 text-xs xs:text-sm sm:text-base truncate">{profile.email}</p>
+                {profile.createdAt && !Number.isNaN(Date.parse(profile.createdAt)) && (
+                  <p className="text-base-content/60 mt-1 text-xs sm:text-sm">
+                    Member since {new Date(profile.createdAt).toLocaleDateString('en-US', {
+                      year: 'numeric',
+                      month: 'long',
+                      day: 'numeric',
+                    })}
+                  </p>
+                )}
                 {profile.bio && (
                   <p className="text-base-content/80 mt-2 sm:mt-3 max-w-full sm:max-w-lg text-xs xs:text-sm sm:text-base leading-relaxed">{profile.bio}</p>
                 )}
@@ -350,12 +372,12 @@ export const PublicProfile = () => {
               ) : (
                 currentUser && posts?.map((post) => (
                   <PostCard
-                    key={`${post.isShared ? "shared" : "post"}-${post.id}`}
+                    key={post.isShared ? `shared-${post.shareId ?? post.id}-${post.sharedBy?.id ?? ''}` : `post-${post.id}`}
                     post={post}
                     currentUser={currentUser}
-                    onEdit={null}
-                    onDelete={null}
-                    onUnshare={null}
+                    onEdit={profile.isOwnProfile ? handleEditPost : null}
+                    onDelete={profile.isOwnProfile ? handleDeletePost : null}
+                    onUnshare={profile.isOwnProfile ? handleUnsharePost : null}
                     onChange={() => fetchPosts()}
                   />
                 ))
@@ -380,7 +402,7 @@ export const PublicProfile = () => {
                   <div>
                     <h3 className="font-medium text-base-content mb-2 text-xs sm:text-sm md:text-base">Member Since</h3>
                     <p className="text-base-content/70 text-xs sm:text-sm md:text-base">
-                      {profile.createdAt ? new Date(profile.createdAt).toLocaleDateString('en-US', {
+                      {profile.createdAt && !Number.isNaN(Date.parse(profile.createdAt)) ? new Date(profile.createdAt).toLocaleDateString('en-US', {
                         year: 'numeric',
                         month: 'long',
                         day: 'numeric'
@@ -438,6 +460,12 @@ export const PublicProfile = () => {
                           <p>Average per meme: <span className="font-medium">{laughScore.averageScorePerMeme?.toFixed(1) || 0} pts</span></p>
                         </div>
                       </div>
+                      <EditPostModal
+                        isOpen={Boolean(editingPost)}
+                        onClose={() => setEditingPost(null)}
+                        post={editingPost}
+                        onSuccess={fetchPosts}
+                      />
                     </div>
                   </div>
                 </div>

@@ -4,45 +4,24 @@ import { VerifyContext } from "../../context/create_verify_context";
 import { Post } from "../components/Post";
 import { FriendsList } from "../components/FriendsList";
 import { Feed } from "../components/Feed";
-import { Navbar } from "../components/Navbar";
-import api from "../utils/axios";
 
 export const HomePage = () => {
-  const { isVerified, loading, logout } = useContext(VerifyContext);
+  const { isVerified, loading, logout, user: currentUser } = useContext(VerifyContext);
   const navigate = useNavigate();
   const [isCreatePostOpen, setIsCreatePostOpen] = useState(false);
-  const [pageReady, setPageReady] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
 
   useEffect(() => {
     if (isVerified === false && !loading) {
       navigate("/auth");
-    } else if (isVerified === true && !pageReady) {
-      setTimeout(() => setPageReady(true), 100);
     }
-  }, [isVerified, navigate, loading, pageReady]);
-
-  useEffect(() => {
-    const fetchUserData = async () => {
-      if (isVerified) {
-        try {
-          const response = await api.get('/User/profile');
-          setCurrentUser(response.data);
-        } catch (error) {
-          console.error('Error fetching user data:', error);
-        }
-      }
-    };
-
-    fetchUserData();
-  }, [isVerified]);
+  }, [isVerified, navigate, loading]);
 
   const handleLogout = () => {
     logout();
     navigate("/auth");
   };
 
-  if (loading || isVerified === null || (isVerified === true && !pageReady)) {
+  if (loading || isVerified === null) {
     return (
       <div className="min-h-screen bg-base-200 flex items-center justify-center">
         <div className="text-center">
@@ -59,7 +38,6 @@ export const HomePage = () => {
 
   return (
     <div className="min-h-screen bg-base-200 animate-fadeIn">
-      <Navbar />
 
       <div className="pt-16 sm:pt-18 md:pt-20 pb-3 sm:pb-4">
         {/* Main Container */}

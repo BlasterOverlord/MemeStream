@@ -1,5 +1,5 @@
 import React from "react";
-import { BrowserRouter as Router, Route, Routes } from "react-router-dom";
+import { BrowserRouter as Router, Outlet, Route, Routes } from "react-router-dom";
 import { AuthPage } from "./Pages/AuthPage";
 import { HomePage } from "./Pages/HomePage";
 import MemeDetector from "./components/MemeDetector";
@@ -24,6 +24,14 @@ import { SettingsPage } from "./Pages/Settings";
 import NotificationsPage from "./Pages/NotificationsPage";
 import { SinglePostPage } from "./Pages/SinglePostPage";
 import GroupManagePage from "./Pages/GroupManagePage";
+import { Navbar } from "./components/Navbar";
+
+const NavbarLayout = () => (
+  <>
+    <Navbar />
+    <Outlet />
+  </>
+);
 
 function App() {
   return (
@@ -33,9 +41,7 @@ function App() {
         <Route path="/forgot-password/" element={<ForgotPassPage />} />
         <Route path="/reset-password" element={<ForgotPassValidationPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/" element={<HomePage />} />
         <Route path="/meme-detector" element={<MemeDetector />} />
-        <Route path="/profile" element={<ProfilePage />} />
         <Route path="/verify-email" element={<EmailVerificationPage />} />
 
         {/* Chat routes */}
@@ -50,11 +56,16 @@ function App() {
         <Route path="/groups/list" element={<GroupList />} />
 
         {/* Social and utility routes */}
-        <Route path="/friends" element={<FriendsPage />} />
-        <Route path="/profile/:userId" element={<PublicProfile />} />
-        <Route path="/settings" element={<SettingsPage />} />
-        <Route path="/notifications" element={<NotificationsPage />} />
-        <Route path="/posts/:postId" element={<SinglePostPage />} />
+        <Route element={<NavbarLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/friends" element={<FriendsPage />} />
+          <Route path="/profile/:userId" element={<PublicProfile />} />
+          <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/notifications" element={<NotificationsPage />} />
+          <Route path="/Chat" element={<ChatLayout />} />
+          <Route path="/posts/:postId" element={<SinglePostPage />} />
+        </Route>
       </Routes>
     </Router>
   );

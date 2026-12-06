@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import api from "../src/utils/axios.js";
 import { VerifyContext } from "./create_verify_context";
 import connectionManager from "../src/services/ConnectionManagerService";
 import { jwtDecode } from "jwt-decode";
 
 export const VerifyProvider = ({ children }) => {
+  const queryClient = useQueryClient();
   // Check if token exists synchronously to avoid flicker
   const token = localStorage.getItem("token");
   const hasToken = !!token;
@@ -13,10 +15,23 @@ export const VerifyProvider = ({ children }) => {
   // Will be corrected if token is invalid
   const [isVerified, setIsVerified] = useState(hasToken ? null : false);
   const [loading, setLoading] = useState(hasToken);
-  const verifyUser = async () => {
+  const [user, setUser] = useState(null);
+  const [friendRequestCount, setFriendRequestCount] = useState(0);
+
+  const updateUser = useCallback((updatedUser) => {
+    setUser((currentUser) => ({ ...currentUser, ...updatedUser }));
+    queryClient.setQueryData(["currentUser"], (currentUser) => ({
+      ...currentUser,
+      ...updatedUser,
+    }));
+  }, [queryClient]);
+
+  const verifyUser = useCallback(async () => {
     const token = localStorage.getItem("token");
     
     if (!token) {
+      setUser(null);
+      queryClient.removeQueries({ queryKey: ["currentUser"] });
       setIsVerified(false);
       setLoading(false);
       return;
@@ -32,6 +47,8 @@ export const VerifyProvider = ({ children }) => {
         },
       });
       if (res.status === 200) {
+        setUser(res.data);
+        queryClient.setQueryData(["currentUser"], res.data);
         setIsVerified(true);
 
         // Initialize WebSocket connections when user is verified
@@ -58,15 +75,21 @@ export const VerifyProvider = ({ children }) => {
           console.error('❌ VerifyProvider: Error initializing connections:', error);
         }
       } else {
+        setUser(null);
+        queryClient.removeQueries({ queryKey: ["currentUser"] });
         setIsVerified(false);
       }
     } catch (error) {
       console.error("Error verifying user:", error);
+      setUser(null);
+      queryClient.removeQueries({ queryKey: ["currentUser"] });
       setIsVerified(false);
     } finally {
       setLoading(false);
     }
-  };
+  }, [queryClient]);
+
+  const refreshUser = verifyUser;
   const checkEmailVerified = async (email) => {
     try {
       const res = await api.get(`/Verification/email-check?email=${email}`, {
@@ -92,6 +115,9 @@ export const VerifyProvider = ({ children }) => {
     }
 
     localStorage.removeItem("token");
+    setUser(null);
+    setFriendRequestCount(0);
+    queryClient.removeQueries({ queryKey: ["currentUser"] });
     setIsVerified(false);
   };
   useEffect(() => {
@@ -99,7 +125,18 @@ export const VerifyProvider = ({ children }) => {
   }, []);
   return (
     <VerifyContext.Provider
-      value={{ isVerified, checkEmailVerified, verifyUser, loading, logout }}
+      value={{
+        isVerified,
+        checkEmailVerified,
+        verifyUser,
+        refreshUser,
+        loading,
+        logout,
+        user,
+        updateUser,
+        friendRequestCount,
+        setFriendRequestCount,
+      }}
     >
       {children}
     </VerifyContext.Provider>

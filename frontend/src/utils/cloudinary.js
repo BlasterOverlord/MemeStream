@@ -20,6 +20,14 @@ const getCloudinaryInstance = () => {
   });
 };
 
+export const getAvatarUrl = (imageUrl, width = 128) => {
+  if (!imageUrl || typeof imageUrl !== 'string') return '';
+  return imageUrl.replace(
+    '/image/upload/',
+    `/image/upload/w_${width},h_${width},c_fill,g_face,q_auto,f_auto/`
+  );
+};
+
 // Generate SHA-1 signature for Cloudinary signed uploads
 const generateCloudinarySignature = async (paramsToSign, apiSecret) => {
   // Sort parameters and create string to sign
@@ -244,6 +252,7 @@ export default {
   uploadImageToCloudinary,
   getOptimizedImageUrl,
   getResponsiveImageUrls,
+  getAvatarUrl,
   validateImageFile,
   compressImage,
   deleteImageFromCloudinary,

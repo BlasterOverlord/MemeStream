@@ -13,25 +13,12 @@ export const enhancedFeedKeys = {
 export const useEnhancedFeed = (pageSize = 25) => {
   const queryClient = useQueryClient();
   const [lastSeenPosition, setLastSeenPosition] = useState(0);
-  const [refreshCount, setRefreshCount] = useState(0);
 
   // Enhanced infinite query that tracks seen posts
   const infiniteQuery = useInfiniteQuery({
-    queryKey: enhancedFeedKeys.list({ pageSize, refreshCount }),
+    queryKey: enhancedFeedKeys.list({ pageSize }),
     queryFn: async ({ pageParam = 1 }) => {
-      const result = await feedService.getFeed(pageParam, pageSize);
-
-      if (result.success && result.data?.posts) {
-        // Mark posts as seen when they're loaded
-        const postIds = result.data.posts.map(post => post.id);
-
-        // Only mark as seen if this is not a refresh (pageParam > 1 or refreshCount === 0)
-        if (pageParam > 1 || refreshCount === 0) {
-          seenPostsManager.markMultipleAsSeen(postIds);
-        }
-      }
-
-      return result;
+      return feedService.getFeed(pageParam, pageSize);
     },
     getNextPageParam: (lastPage, pages) => {
       const { posts = [] } = lastPage.data || {};
@@ -86,24 +73,13 @@ export const useEnhancedFeed = (pageSize = 25) => {
     // Save current scroll position
     setLastSeenPosition(window.scrollY);
 
-    // Increment refresh count to force new query
-    setRefreshCount(prev => prev + 1);
-
-    // Clear the current query cache and refetch
-    queryClient.removeQueries({ queryKey: enhancedFeedKeys.list({ pageSize }) });
-
-    // Wait a bit and then refetch
-    setTimeout(() => {
-      infiniteQuery.refetch();
-    }, 100);
-  }, [queryClient, pageSize, infiniteQuery]);
+    await queryClient.invalidateQueries({ queryKey: enhancedFeedKeys.list({ pageSize }) });
+  }, [queryClient, pageSize]);
 
   // Mark posts as seen when they come into viewport
   const markPostAsSeen = useCallback((postId) => {
     seenPostsManager.markAsSeen(postId);
-    // Optionally trigger a light re-render to update seen status
-    queryClient.invalidateQueries({ queryKey: enhancedFeedKeys.list({ pageSize, refreshCount }) });
-  }, [queryClient, pageSize, refreshCount]);
+  }, []);
 
   // Get statistics
   const stats = useMemo(() => ({
@@ -115,7 +91,7 @@ export const useEnhancedFeed = (pageSize = 25) => {
 
   // Restore scroll position after refresh (optional)
   useEffect(() => {
-    if (refreshCount > 0 && lastSeenPosition > 0 && enhancedPosts.length > 0) {
+    if (lastSeenPosition > 0 && enhancedPosts.length > 0) {
       const timer = setTimeout(() => {
         window.scrollTo({ top: lastSeenPosition, behavior: 'smooth' });
         setLastSeenPosition(0);
@@ -123,7 +99,7 @@ export const useEnhancedFeed = (pageSize = 25) => {
 
       return () => clearTimeout(timer);
     }
-  }, [refreshCount, lastSeenPosition, enhancedPosts.length]);
+  }, [lastSeenPosition, enhancedPosts.length]);
 
   return {
     // Original query data

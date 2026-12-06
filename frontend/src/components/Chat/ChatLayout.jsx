@@ -2,7 +2,6 @@ import React, { useState, useEffect, useContext, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { VerifyContext } from "../../../context/create_verify_context";
 import { ChatContext } from "../../../context/ChatContext";
-import { Navbar } from "../Navbar";
 import connectionManager from "../../services/ConnectionManagerService";
 import axios from "axios";
 import api from "../../utils/axios";
@@ -766,7 +765,6 @@ conn.on("ReceiveReaction", (reactionData) => {
 
   return (
     <div className={`min-h-screen bg-base-200 animate-fadeIn ${isDarkMode ? 'dark' : ''}`} data-chat-theme={chatTheme}>
-      <Navbar />
 
       <div className="pt-16 sm:pt-18 md:pt-20 flex flex-col lg:flex-row h-[calc(100vh-4rem)] sm:h-[calc(100vh-4.5rem)] md:h-[calc(100vh-5rem)] bg-base-100">
       {/* Mobile Chat Selector - Show when no chat selected */}

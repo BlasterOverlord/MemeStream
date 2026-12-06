@@ -7,12 +7,14 @@ import {
 } from '../utils/cloudinary';
 import toast from 'react-hot-toast';
 
-const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className = '' }) => {
+const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className = '', disabled = false }) => {
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const fileInputRef = useRef(null);
 
   const handleFileSelect = async (file) => {
+    if (disabled) return;
+
     // Validate file
     const validation = validateImageFile(file);
     if (!validation.valid) {
@@ -27,8 +29,11 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
       let fileToUpload = file;
       if (file.size > 2 * 1024 * 1024) {
         toast.loading('Compressing image...', { id: 'compress' });
-        fileToUpload = await compressImage(file, 0.8);
-        toast.dismiss('compress');
+        try {
+          fileToUpload = await compressImage(file, 0.8);
+        } finally {
+          toast.dismiss('compress');
+        }
       }
 
       toast.loading('Uploading image...', { id: 'upload' });
@@ -59,6 +64,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
   const handleDrag = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (disabled) return;
     if (e.type === 'dragenter' || e.type === 'dragover') {
       setDragActive(true);
     } else if (e.type === 'dragleave') {
@@ -81,6 +87,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
   };
 
   const handleRemoveImage = () => {
+    if (disabled || uploading) return;
     if (onImageRemove) {
       onImageRemove();
     }
@@ -94,7 +101,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
         accept="image/*"
         onChange={handleFileInputChange}
         className="hidden"
-        disabled={uploading}
+        disabled={uploading || disabled}
       />
 
       {currentImageUrl ? (
@@ -113,7 +120,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
                   e.stopPropagation();
                   triggerFileSelect();
                 }}
-                disabled={uploading}
+                disabled={uploading || disabled}
                 className="btn btn-sm btn-primary"
                 title="Change image"
               >
@@ -126,7 +133,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
                   e.stopPropagation();
                   handleRemoveImage();
                 }}
-                disabled={uploading}
+                disabled={uploading || disabled}
                 className="btn btn-sm btn-error"
                 title="Remove image"
               >
@@ -134,6 +141,12 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
                 Remove
               </button>
             </div>
+            {uploading && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-base-100/80 text-primary" role="status">
+                <FaSpinner className="text-2xl animate-spin" aria-hidden="true" />
+                <span>Uploading replacement...</span>
+              </div>
+            )}
           </div>
         </div>
       ) : (
@@ -145,7 +158,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
               ? 'border-primary bg-primary/10 scale-105' 
               : 'border-base-300 hover:border-primary/50 hover:bg-base-200/50'
             }
-            ${uploading ? 'pointer-events-none opacity-75' : ''}
+            ${uploading || disabled ? 'pointer-events-none opacity-75' : ''}
           `}
           onDragEnter={handleDrag}
           onDragLeave={handleDrag}
@@ -179,7 +192,7 @@ const ImageUpload = ({ onImageUpload, currentImageUrl, onImageRemove, className 
                   triggerFileSelect();
                 }}
                 className="btn btn-outline btn-primary btn-sm"
-                disabled={uploading}
+                disabled={uploading || disabled}
               >
                 <FaUpload className="mr-2" />
                 Select Image

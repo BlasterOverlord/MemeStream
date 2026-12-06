@@ -20,10 +20,6 @@ export const AuthPage = () => {
   });
 
   useEffect(() => {
-    verifyUser();
-  }, []);
-
-  useEffect(() => {
     if (isVerified && !loading) {
       navigate("/");
     }
@@ -71,6 +67,7 @@ export const AuthPage = () => {
         }
       );
       localStorage.setItem("token", res.data.token);
+      await verifyUser();
       navigate("/");
     } catch (error) {
       const message = error?.response?.data || "Nah fam, that email or password ain't it. Try again! 🤷‍♂️";

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { FaLaughSquint, FaComment, FaShare, FaEllipsisH, FaShareSquare } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { CommentModal } from "./CommentModal";
@@ -8,12 +8,21 @@ import toast from 'react-hot-toast';
 import { formatDate } from "../utils/formatDate";
 import LazyImage from "./LazyImage";
 
+const countComments = (items) =>
+  items.reduce((count, comment) => count + 1 + (comment.replies?.length || 0), 0);
 
 export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onChange }) => {
   const navigate = useNavigate();
   const [reactions, setReactions] = useState([]);
-  const [commentCount, setCommentCount] = useState(0);
-  const [userReaction, setUserReaction] = useState(null);
+  const [reactionCount, setReactionCount] = useState(post.reactionCount || post.ReactionCount || 0);
+  const [commentCount, setCommentCount] = useState(post.commentCount || post.CommentCount || 0);
+  const [shareCount, setShareCount] = useState(post.shareCount || post.ShareCount || 0);
+  const [userReaction, setUserReaction] = useState(() => {
+    const initialReaction = post.userReaction ?? post.UserReaction;
+    return typeof initialReaction === "number"
+      ? { type: initialReaction, userId: currentUser?.id }
+      : initialReaction || null;
+  });
   const [isCommentModalOpen, setIsCommentModalOpen] = useState(false);
   const [showInlineComments, setShowInlineComments] = useState(false);
   const [comments, setComments] = useState([]);
@@ -23,6 +32,8 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
   const [replyingTo, setReplyingTo] = useState(null);
   const [replyText, setReplyText] = useState('');
   const [isSubmittingReply, setIsSubmittingReply] = useState(false);
+  const [isReacting, setIsReacting] = useState(false);
+  const interactionVersionRef = useRef({ reactions: 0, comments: 0, shares: 0 });
   
   // Lazy loading states
   const [reactionsLoaded, setReactionsLoaded] = useState(false);
@@ -59,15 +70,16 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
     [currentUser?.id, author?.id, hasUserShared]
   );
   const showOptions = canDeleteOrEdit || canUnshare;
-
   // Lazy load reactions when needed
   const fetchReactions = useCallback(async () => {
     if (!targetPostId || reactionsLoaded || isLoadingReactions) return;
+    const requestVersion = ++interactionVersionRef.current.reactions;
     setIsLoadingReactions(true);
     try {
       const reactionsRes = await feedService.getPostReactions(targetPostId);
-      if (reactionsRes.success && reactionsRes.data) {
+      if (requestVersion === interactionVersionRef.current.reactions && reactionsRes.success && reactionsRes.data) {
         setReactions(Array.isArray(reactionsRes.data.reactions) ? reactionsRes.data.reactions : []);
+        setReactionCount(reactionsRes.data.reactions?.length || 0);
         setUserReaction(reactionsRes.data.userReaction || null);
         setReactionsLoaded(true);
       }
@@ -81,11 +93,12 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
   // Lazy load comments when needed
   const fetchComments = useCallback(async () => {
     if (!targetPostId || commentsLoaded || isLoadingComments) return;
+    const requestVersion = ++interactionVersionRef.current.comments;
     setIsLoadingComments(true);
     try {
       const commentsRes = await feedService.getPostComments(targetPostId);
-      if (commentsRes.success && commentsRes.data) {
-        setCommentCount(commentsRes.data.length);
+      if (requestVersion === interactionVersionRef.current.comments && commentsRes.success && commentsRes.data) {
+        setCommentCount(countComments(commentsRes.data));
         setComments(commentsRes.data);
         setCommentsLoaded(true);
       }
@@ -99,6 +112,11 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
   // Refresh all interactions (used after optimistic updates)
   const refreshInteractions = useCallback(async () => {
     if (!targetPostId) return;
+    const requestVersion = {
+      reactions: ++interactionVersionRef.current.reactions,
+      comments: ++interactionVersionRef.current.comments,
+      shares: ++interactionVersionRef.current.shares,
+    };
     try {
       const [reactionsRes, commentsRes, sharesRes] = await Promise.all([
         feedService.getPostReactions(targetPostId),
@@ -106,74 +124,51 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
         feedService.getPostShares(targetPostId)
       ]);
       
-      if (reactionsRes.success && reactionsRes.data) {
+      if (requestVersion.reactions === interactionVersionRef.current.reactions && reactionsRes.success && reactionsRes.data) {
         setReactions(Array.isArray(reactionsRes.data.reactions) ? reactionsRes.data.reactions : []);
+        setReactionCount(reactionsRes.data.reactions?.length || 0);
         setUserReaction(reactionsRes.data.userReaction || null);
       }
       
-      if (commentsRes.success && commentsRes.data) {
-        setCommentCount(commentsRes.data.length);
+      if (requestVersion.comments === interactionVersionRef.current.comments && commentsRes.success && commentsRes.data) {
+        setCommentCount(countComments(commentsRes.data));
         setComments(commentsRes.data);
       }
 
-      if (sharesRes.success && sharesRes.data) {
+      if (requestVersion.shares === interactionVersionRef.current.shares && sharesRes.success && sharesRes.data) {
         setShareDetails(sharesRes.data);
         // Update hasUserShared state based on API response
         setHasUserShared(sharesRes.data.hasUserShared || false);
+        setShareCount(sharesRes.data.totalShares || 0);
       }
     } catch (error) {
       console.error(`Error refreshing interactions for post ${targetPostId}:`, error);
     }
   }, [targetPostId]);
 
-  // Auto-load interactions on mount - but only fetch basic counts, not full data
   useEffect(() => {
-    if (targetPostId) {
-      // Load just the basic interaction counts on mount
-      const fetchInteractionCounts = async () => {
-        try {
-          const [reactionsRes, commentsRes, sharesRes] = await Promise.all([
-            feedService.getPostReactions(targetPostId),
-            feedService.getPostComments(targetPostId),
-            feedService.getPostShares(targetPostId)
-          ]);
-          
-          if (reactionsRes.success && reactionsRes.data) {
-            setReactions(Array.isArray(reactionsRes.data.reactions) ? reactionsRes.data.reactions : []);
-            setUserReaction(reactionsRes.data.userReaction || null);
-            setReactionsLoaded(true);
-          }
-          
-          if (commentsRes.success && commentsRes.data) {
-            setCommentCount(commentsRes.data.length);
-            // Don't set comments array yet - only when user clicks to view them
-            setCommentsLoaded(false); // Keep this false so comments load when clicked
-          }
-
-          if (sharesRes.success && sharesRes.data) {
-            setShareDetails(sharesRes.data);
-            // Update hasUserShared state based on API response
-            setHasUserShared(sharesRes.data.hasUserShared || false);
-          }
-        } catch (error) {
-          console.error(`Error fetching interaction counts for post ${targetPostId}:`, error);
-        }
-      };
-      
-      fetchInteractionCounts();
-    }
-  }, [targetPostId]);
+    setReactionCount(post.reactionCount || post.ReactionCount || 0);
+    setCommentCount(post.commentCount || post.CommentCount || 0);
+    setShareCount(post.shareCount || post.ShareCount || 0);
+    const initialReaction = post.userReaction ?? post.UserReaction;
+    setUserReaction(typeof initialReaction === "number"
+      ? { type: initialReaction, userId: currentUser?.id }
+      : initialReaction || null);
+    setHasUserShared(post.hasUserShared || post.HasUserShared || false);
+  }, [post, currentUser?.id]);
 
   // Fetch share details when needed
   const fetchShareDetails = useCallback(async () => {
     if (!targetPostId || isLoadingShares) return;
+    const requestVersion = ++interactionVersionRef.current.shares;
     setIsLoadingShares(true);
     try {
       const sharesRes = await feedService.getPostShares(targetPostId);
-      if (sharesRes.success && sharesRes.data) {
+      if (requestVersion === interactionVersionRef.current.shares && sharesRes.success && sharesRes.data) {
         setShareDetails(sharesRes.data);
         // Update hasUserShared state based on API response
         setHasUserShared(sharesRes.data.hasUserShared || false);
+        setShareCount(sharesRes.data.totalShares || 0);
       }
     } catch (error) {
       console.error(`Error fetching shares for post ${targetPostId}:`, error);
@@ -183,16 +178,19 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
   }, [targetPostId, isLoadingShares]);
 
   const handleReactionClick = async () => {
-    if (!targetPostId) return;
+    if (!targetPostId || isReacting) return;
+    setIsReacting(true);
+    interactionVersionRef.current.reactions += 1;
     
     // Optimistic update - immediately update UI
     const wasUserReacted = userReaction;
-    const previousReactionCount = reactions.length;
+    const previousReactionCount = reactionCount;
     
     if (wasUserReacted) {
       // User is removing their reaction
       setUserReaction(null);
       setReactions(reactions.filter(r => r.userId !== currentUser?.id));
+      setReactionCount((count) => Math.max(0, count - 1));
     } else {
       // User is adding a reaction
       setUserReaction({ 
@@ -208,13 +206,15 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
         type: 0,
         createdAt: new Date().toISOString()
       }]);
+      setReactionCount((count) => count + 1);
     }
 
     // Make API call in background
     try {
-      await feedService.addReaction(targetPostId, 0);
+      const result = await feedService.addReaction(targetPostId, 0);
+      if (!result.success) throw new Error(result.error || "Failed to update reaction");
       // If successful, refresh to get accurate data from server
-      refreshInteractions();
+      await refreshInteractions();
     } catch (error) {
       // Rollback optimistic changes if API call fails
       if (wasUserReacted) {
@@ -225,12 +225,16 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
           createdAt: wasUserReacted.createdAt || new Date().toISOString()
         });
         setReactions(reactions);
+        setReactionCount(previousReactionCount);
       } else {
         setUserReaction(null);
         setReactions(reactions.slice(0, previousReactionCount));
+        setReactionCount(previousReactionCount);
       }
       toast.error("Failed to update reaction");
       console.error("Error updating reaction:", error);
+    } finally {
+      setIsReacting(false);
     }
   };
 
@@ -241,6 +245,7 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
   const handleConfirmShare = async () => {
     if (!targetPostId) return;
     setIsShareDialogOpen(false);
+    interactionVersionRef.current.shares += 1;
     const toastId = toast.loading('Sharing post...');
 
     try {
@@ -249,6 +254,7 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
       if (result.success) {
         toast.success("Post shared successfully!", { id: toastId });
         setHasUserShared(true); // Update state to reflect that user has shared this post
+        setShareCount((count) => count + 1);
         if (onChange) onChange();
       } else {
         toast.error(result.error, { id: toastId });
@@ -274,10 +280,11 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
 
   const handleSubmitComment = async (e) => {
     e.preventDefault();
-    if (!newComment.trim() || !targetPostId) return;
+    if (isSubmittingComment || !newComment.trim() || !targetPostId) return;
 
     const commentContent = newComment.trim();
     const tempId = `temp-${Date.now()}`;
+    interactionVersionRef.current.comments += 1;
     
     // Optimistic update - immediately add comment to UI
     const optimisticComment = {
@@ -321,10 +328,11 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
 
   const handleSubmitReply = async (e) => {
     e.preventDefault();
-    if (!replyText.trim() || !replyingTo) return;
+    if (isSubmittingReply || !replyText.trim() || !replyingTo) return;
 
     const replyContent = replyText.trim();
     const tempId = `temp-reply-${Date.now()}`;
+    interactionVersionRef.current.comments += 1;
     
     // Optimistic update - immediately add reply to UI
     const optimisticReply = {
@@ -410,6 +418,7 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
 
   const handleReactionsClick = async (e) => {
     e.stopPropagation(); // Prevent post click navigation
+    await fetchReactions();
     setShowReactionsModal(true);
   };
 
@@ -557,13 +566,13 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
           <div className="flex justify-between items-center text-xs sm:text-sm text-base-content/90 mt-3 px-1 sm:px-2">
             <div>
               <div 
-                className={`${reactions.length > 0 ? 'cursor-pointer hover:underline text-primary' : ''}`}
-                onClick={reactions.length > 0 ? handleReactionsClick : undefined}
+                className={`${reactionCount > 0 ? 'cursor-pointer hover:underline text-primary' : ''}`}
+                onClick={reactionCount > 0 ? handleReactionsClick : undefined}
               >
                 {isLoadingReactions ? (
                   <span className="loading loading-dots loading-xs">Loading reactions...</span>
                 ) : (
-                  reactions.length > 0 && `😂 ${reactions.length} Laughs`
+                  reactionCount > 0 && `😂 ${reactionCount} Laughs`
                 )}
               </div>
             </div>
@@ -580,8 +589,8 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
                 className="cursor-pointer hover:underline text-primary"
                 onClick={handleSharesClick}
               >
-                {shareDetails && shareDetails.totalShares > 0 && (
-                  <span>🔄 {shareDetails.totalShares} Shares</span>
+                {shareCount > 0 && (
+                  <span>🔄 {shareCount} Shares</span>
                 )}
               </div>
             </div>
@@ -612,7 +621,7 @@ export const PostCard = ({ post, currentUser, onEdit, onDelete, onUnshare, onCha
 
           {/* Inline Comments Section (Facebook Style) */}
           {showInlineComments && (
-            <div className="border-t border-base-300 pt-3 mt-3">
+            <div className="border-t border-base-300 pt-3 mt-3" onClick={(event) => event.stopPropagation()}>
               {/* Comment Input */}
               <form onSubmit={handleSubmitComment} className="flex gap-2 mb-4">
                 <div className="avatar">

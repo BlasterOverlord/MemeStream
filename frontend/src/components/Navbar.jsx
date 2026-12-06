@@ -5,17 +5,17 @@ import { FaHome, FaUserFriends, FaCommentAlt, FaBell, FaUser, FaSignOutAlt, FaBa
 import api from '../utils/axios';
 import ThemeSwitcher from './ThemeSwitcher';
 import NotificationBell from './NotificationBell';
+import { getAvatarUrl } from '../utils/cloudinary';
 
 
 export const Navbar = () => {
-  const { logout } = useContext(VerifyContext);
+  const { logout, user, friendRequestCount, setFriendRequestCount } = useContext(VerifyContext);
   const navigate = useNavigate();
   const location = useLocation();
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [currentUser, setCurrentUser] = useState(null);
+  const currentUser = user;
   const [notificationCount, setNotificationCount] = useState(0);
-  const [friendRequestCount, setFriendRequestCount] = useState(0);
   
   // Search functionality
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,17 +25,8 @@ export const Navbar = () => {
   const searchRef = useRef(null);
   const mobileSearchRef = useRef(null);
 
-  // Fetch user data and notifications
+  // Fetch friend request count; user profile is hydrated by VerifyProvider.
   useEffect(() => {
-    const fetchUserData = async () => {
-      try {
-        const userRes = await api.get('/User/profile');
-        setCurrentUser(userRes.data);
-      } catch (error) {
-        console.error('Error fetching user data:', error);
-      }
-    };
-
     const fetchNotificationCounts = async () => {
       try {
         const friendRequestRes = await api.get('/FriendRequest/get/friend-requests');
@@ -45,9 +36,8 @@ export const Navbar = () => {
       }
     };
 
-    fetchUserData();
     fetchNotificationCounts();
-  }, []);
+  }, [setFriendRequestCount]);
 
   // Search functionality
   const debouncedSearch = useCallback(
@@ -168,37 +158,6 @@ export const Navbar = () => {
 
   return (
     <>
-      {/* Mobile touch and animation improvements */}
-      <style jsx>{`
-        @media (max-width: 640px) {
-          .mobile-search-button, .mobile-search-input, .mobile-search-result, .profile-dropdown-container button, .mobile-menu-button {
-            -webkit-tap-highlight-color: transparent;
-            touch-action: manipulation;
-          }
-          .mobile-search-input {
-            -webkit-appearance: none;
-            font-size: 16px; /* Prevent iOS zoom */
-          }
-          /* Smooth animations */
-          .animate-in {
-            animation-fill-mode: both;
-          }
-          /* Better backdrop blur support */
-          @supports (backdrop-filter: blur(12px)) {
-            .backdrop-blur-sm {
-              backdrop-filter: blur(12px);
-            }
-          }
-        }
-
-        /* Desktop hover improvements */
-        @media (min-width: 641px) {
-          .hover\\:scale-105:hover {
-            transform: scale(1.05);
-          }
-        }
-      `}</style>
-
       {/* Facebook-Style Navbar */}
       <nav className="bg-white dark:bg-gray-800 shadow-sm border-b border-gray-200 dark:border-gray-700 fixed top-0 left-0 right-0 z-50 h-14 supports-backdrop-blur:bg-white/80 supports-backdrop-blur:dark:bg-gray-800/80 supports-backdrop-blur:backdrop-blur-sm">
         <div className="max-w-[1920px] mx-auto px-6 lg:px-8">
@@ -214,9 +173,11 @@ export const Navbar = () => {
                 <div className="w-10 h-10 bg-gradient-to-br from-blue-500 to-purple-600 rounded-full flex items-center justify-center">
                   {currentUser?.image ? (
                     <img 
-                      src={currentUser.image} 
+                      src={getAvatarUrl(currentUser.image, 128)}
                       alt={currentUser?.name || 'User'} 
                       className="w-full h-full rounded-full object-cover"
+                      width="40"
+                      height="40"
                     />
                   ) : (
                     <span className="text-white font-bold text-lg">
@@ -353,9 +314,11 @@ export const Navbar = () => {
                   <div className="w-8 h-8 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
                     {currentUser?.image ? (
                       <img 
-                        src={currentUser.image} 
+                        src={getAvatarUrl(currentUser.image, 128)}
                         alt={currentUser?.name || 'User'} 
                         className="w-full h-full rounded-full object-cover"
+                        width="32"
+                        height="32"
                       />
                     ) : (
                       <span className="text-white font-bold text-sm">
@@ -376,9 +339,11 @@ export const Navbar = () => {
                         <div className="w-12 h-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center">
                           {currentUser?.image ? (
                             <img 
-                              src={currentUser.image} 
+                              src={getAvatarUrl(currentUser.image, 128)}
                               alt={currentUser?.name || 'User'} 
                               className="w-full h-full rounded-full object-cover"
+                              width="48"
+                              height="48"
                             />
                           ) : (
                             <span className="text-white font-bold">

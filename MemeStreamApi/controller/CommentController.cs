@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace MemeStreamApi.controller
 {
@@ -22,17 +23,24 @@ namespace MemeStreamApi.controller
         private readonly MemeStreamDbContext _context;
         private readonly INotificationService _notificationService;
         private readonly IHubContext<NotificationHub> _hubContext;
-        private readonly ILaughScoreService _laughScoreService;
+        private readonly IServiceScopeFactory _scopeFactory;
         
         public CommentController(MemeStreamDbContext context,
             INotificationService notificationService,
             IHubContext<NotificationHub> hubContext,
-            ILaughScoreService laughScoreService)
+            IServiceScopeFactory scopeFactory)
         {
             this._context = context;
             this._notificationService = notificationService;
             this._hubContext = hubContext;
-            this._laughScoreService = laughScoreService;
+            _scopeFactory = scopeFactory;
+        }
+
+        private async Task UpdateLaughScoreInBackground(int userId)
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var laughScoreService = scope.ServiceProvider.GetRequiredService<ILaughScoreService>();
+            await laughScoreService.UpdateLaughScoreAsync(userId);
         }
         
         public class CommentDto
@@ -70,10 +78,10 @@ namespace MemeStreamApi.controller
                     ParentCommentId = commentDto.ParentCommentId
                 };
                 _context.Comments.Add(comment);
-                _context.SaveChanges();
+                await _context.SaveChangesAsync();
                 
                 // Update LaughScore for post owner
-                _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(post.UserId));
+                _ = UpdateLaughScoreInBackground(post.UserId);
                 
                 // Create notification for post owner (don't notify self)
                 if (post.UserId != userId)
@@ -105,7 +113,15 @@ namespace MemeStreamApi.controller
                     }
                 }
                 
-                return Ok(comment);
+                return Ok(new
+                {
+                    comment.Id,
+                    comment.PostId,
+                    comment.UserId,
+                    comment.Content,
+                    comment.CreatedAt,
+                    comment.ParentCommentId
+                });
             }
             catch (Exception ex){
                 Console.WriteLine($"Error in CreateComment: {ex.Message}");
@@ -135,7 +151,7 @@ namespace MemeStreamApi.controller
                 _context.SaveChanges();
                 
                 // Update LaughScore for post owner
-                _ = Task.Run(async () => await _laughScoreService.UpdateLaughScoreAsync(postOwnerId));
+                _ = UpdateLaughScoreInBackground(postOwnerId);
                 
                 return Ok("Comment deleted successfully.");
             }
@@ -150,6 +166,7 @@ namespace MemeStreamApi.controller
             try{
                 // Get all comments for the post including replies
                 var allComments = _context.Comments
+                    .AsNoTracking()
                     .Include(c => c.User)
                     .Where(c => c.PostId == postId)
                     .OrderBy(c => c.CreatedAt)
@@ -213,7 +230,15 @@ namespace MemeStreamApi.controller
                 }
                 comment.Content = commentDto.Content;
                 _context.SaveChanges();
-                return Ok(comment);
+                return Ok(new
+                {
+                    comment.Id,
+                    comment.PostId,
+                    comment.UserId,
+                    comment.Content,
+                    comment.CreatedAt,
+                    comment.ParentCommentId
+                });
             }
             catch (Exception ex){
                 Console.WriteLine($"Error in UpdateComment: {ex.Message}");
@@ -231,6 +256,7 @@ namespace MemeStreamApi.controller
 
                 // Get the parent comment to get the PostId and user info
                 var parentComment = await _context.Comments
+                    .AsNoTracking()
                     .Include(c => c.User)
                     .Include(c => c.Post)
                         .ThenInclude(p => p.User)
@@ -250,7 +276,8 @@ namespace MemeStreamApi.controller
                 };
 
                 _context.Comments.Add(reply);
-                _context.SaveChanges();
+                await _context.SaveChangesAsync();
+                _ = UpdateLaughScoreInBackground(parentComment.Post.UserId);
 
                 // Create notifications
                 var replyingUser = await _context.Users.FindAsync(userId);

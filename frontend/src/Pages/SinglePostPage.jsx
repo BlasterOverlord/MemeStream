@@ -3,20 +3,18 @@ import { useParams, useNavigate, Link } from "react-router-dom";
 import { VerifyContext } from "../../context/create_verify_context.jsx";
 import feedService from "../services/feedService";
 import { PostCard } from "../components/PostCard";
+import { EditPostModal } from "../components/EditPostModal";
 import toast from 'react-hot-toast';
 import { FaArrowLeft, FaSpinner } from "react-icons/fa";
 
 export const SinglePostPage = () => {
   const { postId } = useParams();
   const navigate = useNavigate();
-  const { isVerified, verifyUser, loading, user } = useContext(VerifyContext);
+  const { isVerified, loading, user } = useContext(VerifyContext);
   const [post, setPost] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
-
-  useEffect(() => {
-    verifyUser();
-  }, []);
+  const [editingPost, setEditingPost] = useState(null);
 
   useEffect(() => {
     if (!isVerified && !loading) {
@@ -57,9 +55,8 @@ export const SinglePostPage = () => {
     fetchPost();
   };
 
-  const handleEdit = (postId, currentContent) => {
-    // For now, just show a toast - you can implement edit functionality later
-    toast.success("Edit feature is still in the oven! Coming soon... 🔥");
+  const handleEdit = () => {
+    setEditingPost(post);
   };
 
   const handleDelete = async (postId) => {
@@ -184,6 +181,12 @@ export const SinglePostPage = () => {
               onChange={handlePostChange}
             />
           </div>
+          <EditPostModal
+            isOpen={Boolean(editingPost)}
+            onClose={() => setEditingPost(null)}
+            post={editingPost}
+            onSuccess={handlePostChange}
+          />
         </div>
       </div>
     </div>

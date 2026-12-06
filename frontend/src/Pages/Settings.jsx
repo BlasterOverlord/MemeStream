@@ -24,7 +24,7 @@ import ProfileEditModal from '../components/ProfileEditModal';
 import ThemeSwitcher from '../components/ThemeSwitcher';
 
 export const SettingsPage = () => {
-  const { isVerified, verifyUser, loading, logout, user, updateUser } = useContext(VerifyContext);
+  const { isVerified, loading, logout, user, updateUser } = useContext(VerifyContext);
   const navigate = useNavigate();
 
   // Modal states
@@ -61,10 +61,6 @@ export const SettingsPage = () => {
   });
 
   const requiredConfirmText = 'DELETE MY ACCOUNT';
-
-  useEffect(() => {
-    verifyUser();
-  }, []);
 
   useEffect(() => {
     if (!isVerified && !loading) {
@@ -273,6 +269,15 @@ export const SettingsPage = () => {
                           <h3 className="text-lg font-semibold">{user?.name}</h3>
                           <p className="text-base-content/70">{user?.email}</p>
                           <p className="text-sm text-base-content/60 mt-1">{user?.bio || 'No bio yet... still figuring out life 🤷‍♂️'}</p>
+                          {user?.createdAt && !Number.isNaN(Date.parse(user.createdAt)) && (
+                            <p className="text-sm text-base-content/60 mt-1">
+                              Member since {new Date(user.createdAt).toLocaleDateString('en-US', {
+                                year: 'numeric',
+                                month: 'long',
+                                day: 'numeric',
+                              })}
+                            </p>
+                          )}
                         </div>
                         <button
                           onClick={() => setIsProfileModalOpen(true)}

@@ -7,6 +7,7 @@ using MemeStreamApi.model;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 
 namespace MemeStreamApi.controller
 {
@@ -21,7 +22,7 @@ namespace MemeStreamApi.controller
         }
         [Authorize]
         [HttpGet("verify")]
-        public IActionResult Verify()
+        public async Task<IActionResult> Verify()
         {
             try
             {
@@ -31,18 +32,31 @@ namespace MemeStreamApi.controller
                     return Unauthorized("User ID claim not found.");
                 }
                 var userId = int.Parse(userIdClaim);
-                var user = _context.Users.Find(userId);
+                var user = await _context.Users
+                    .AsNoTracking()
+                    .Where(u => u.Id == userId)
+                    .Select(u => new
+                    {
+                        u.Id,
+                        u.Name,
+                        u.Email,
+                        u.Image,
+                        u.Bio,
+                        u.CreatedAt,
+                        u.IsEmailVerified,
+                        u.LaughScore
+                    })
+                    .FirstOrDefaultAsync();
                 if (user == null)
                 {
                     return NotFound("User not found.");
                 }
 
-                var email_verified = user.IsEmailVerified;
-                if (!email_verified)
+                if (!user.IsEmailVerified)
                 {
                     return Unauthorized(new { message = "Email not verified" });
                 }
-                return Ok(new {message="user verified successfully"});
+                return Ok(user);
             }
             catch (Exception ex)
             {

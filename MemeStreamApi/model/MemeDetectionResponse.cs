@@ -6,6 +6,7 @@ namespace MemeStreamApi.model
         public string Message { get; set; } = string.Empty;
         public MemeAnalysisResult? Result { get; set; }
         public string? Error { get; set; }
+        public bool IsRateLimited { get; set; }
     }
 
     public class MemeAnalysisResult

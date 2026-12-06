@@ -11,6 +11,7 @@ using MemeStreamApi.data;
 using MemeStreamApi.model;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using MemeStreamApi.services;
 
@@ -53,7 +54,6 @@ namespace MemeStreamApi.controller
                 Password = registerDto.Password,
                 Image = registerDto.Image
             };
-            using var transaction = _context.Database.BeginTransaction();
             try
             {
                 user.Password = BCrypt.Net.BCrypt.HashPassword(user.Password);
@@ -89,7 +89,8 @@ namespace MemeStreamApi.controller
                     Email = user.Email,
                     Bio = user.Bio,
                     Image = user.Image,
-                    IsEmailVerified = user.IsEmailVerified
+                    IsEmailVerified = user.IsEmailVerified,
+                    CreatedAt = user.CreatedAt
                 };
 
                 var response = new RegisterResponseDto
@@ -98,12 +99,10 @@ namespace MemeStreamApi.controller
                     User = userResponse
                 };
 
-                transaction.Commit();
                 return Ok(response);
             }
             catch (Exception ex)
             {
-                transaction.Rollback();
                 return BadRequest(ex.Message);
             }
         }
@@ -122,7 +121,6 @@ namespace MemeStreamApi.controller
                 return BadRequest("Email and password are required.");
             }
 
-            using var transaction = _context.Database.BeginTransaction();
             try
             {
                 var user = _context.Users.FirstOrDefault(u => u.Email == login.Email);
@@ -157,7 +155,8 @@ namespace MemeStreamApi.controller
                     Email = user.Email,
                     Bio = user.Bio,
                     Image = user.Image,
-                    IsEmailVerified = user.IsEmailVerified
+                    IsEmailVerified = user.IsEmailVerified,
+                    CreatedAt = user.CreatedAt
                 };
 
                 var response = new LoginResponseDto
@@ -166,12 +165,10 @@ namespace MemeStreamApi.controller
                     User = userResponse
                 };
 
-                transaction.Commit();
                 return Ok(response);
             }
             catch (Exception ex)
             {
-                transaction.Rollback();
                 return BadRequest(ex.Message);
             }
         }
@@ -194,6 +191,7 @@ namespace MemeStreamApi.controller
                 }
 
                 var users = _context.Users
+                     .AsNoTracking()
                      .Where(u => u.Id != currentUserId && 
                                 u.Name.ToLower().Contains(name.ToLower()) &&
                                 u.IsEmailVerified) // Only include verified users
@@ -223,7 +221,6 @@ namespace MemeStreamApi.controller
         [HttpDelete("delete")]
         public IActionResult DeleteUser()
         {
-            using var transaction = _context.Database.BeginTransaction();
             try
             {
                 var userIdClaim = User.Claims.FirstOrDefault(c => c.Type == ClaimTypes.NameIdentifier)?.Value;
@@ -322,13 +319,11 @@ namespace MemeStreamApi.controller
                 _context.Users.Remove(user);
                 
                 _context.SaveChanges();
-                transaction.Commit();
                 
                 return Ok(new { message = "User account and all related data deleted successfully." });
             }
             catch (Exception ex)
             {
-                transaction.Rollback();
                 Console.WriteLine($"Error deleting user account: {ex.Message}");
                 return BadRequest(new { message = "Error deleting user account.", error = ex.Message });
             }
@@ -408,7 +403,8 @@ namespace MemeStreamApi.controller
                     Email = user.Email,
                     Bio = user.Bio,
                     Image = user.Image,
-                    IsEmailVerified = user.IsEmailVerified
+                    IsEmailVerified = user.IsEmailVerified,
+                    CreatedAt = user.CreatedAt
                 };
 
                 var response = new ProfileUpdateResponseDto
@@ -516,6 +512,7 @@ namespace MemeStreamApi.controller
             public string Bio { get; set; } = string.Empty;
             public string Image { get; set; } = string.Empty;
             public bool IsEmailVerified { get; set; }
+            public DateTime CreatedAt { get; set; }
         }
 
         public class ProfileUpdateResponseDto
@@ -580,7 +577,7 @@ namespace MemeStreamApi.controller
                     return Unauthorized("User ID claim not found.");
                 }
                 int userId = int.Parse(userIdClaim);
-                var user = _context.Users.FirstOrDefault(u => u.Id == userId);
+                var user = _context.Users.AsNoTracking().FirstOrDefault(u => u.Id == userId);
                 if (user == null)
                 {
                     return NotFound("User not found.");
@@ -624,7 +621,7 @@ namespace MemeStreamApi.controller
                 }
                 var currentUserId = int.Parse(userIdClaim);
 
-                var user = _context.Users.FirstOrDefault(u => u.Id == userId && u.IsEmailVerified);
+                var user = _context.Users.AsNoTracking().FirstOrDefault(u => u.Id == userId && u.IsEmailVerified);
                 if (user == null)
                 {
                     return NotFound("User not found.");
@@ -674,6 +671,7 @@ namespace MemeStreamApi.controller
                     Name = user.Name,
                     Bio = user.Bio,
                     Image = user.Image,
+                    CreatedAt = user.CreatedAt,
                     FriendshipStatus = friendshipStatus,
                     CanSendRequest = canSendRequest,
                     IsOwnProfile = currentUserId == userId,
@@ -697,6 +695,7 @@ namespace MemeStreamApi.controller
             public string Name { get; set; } = string.Empty;
             public string Bio { get; set; } = string.Empty;
             public string Image { get; set; } = string.Empty;
+            public DateTime CreatedAt { get; set; }
             public string FriendshipStatus { get; set; } = string.Empty;
             public bool CanSendRequest { get; set; }
             public bool IsOwnProfile { get; set; }

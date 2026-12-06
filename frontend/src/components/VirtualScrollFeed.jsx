@@ -120,10 +120,9 @@ export const VirtualScrollFeed = ({
             }}
           >
             <div className="space-y-4 sm:space-y-6">
-              {visiblePosts.map((post, index) => {
-                const actualIndex = visibleRange.startIndex + index;
+              {visiblePosts.map((post) => {
                 return (
-                  <div key={`${post.isShared ? "shared" : "post"}-${post.id}-${actualIndex}`}>
+                  <div key={post.isShared ? `shared-${post.shareId ?? post.id}-${post.sharedBy?.id ?? ''}` : `post-${post.id}`}>
                     <PostCard
                       post={post}
                       currentUser={currentUser}

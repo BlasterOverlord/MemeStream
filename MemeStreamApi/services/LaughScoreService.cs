@@ -1,6 +1,7 @@
 using MemeStreamApi.data;
 using MemeStreamApi.model;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace MemeStreamApi.services
 {
@@ -17,16 +18,22 @@ namespace MemeStreamApi.services
     {
         private readonly MemeStreamDbContext _context;
         private readonly ILogger<LaughScoreService> _logger;
+        private readonly IMemoryCache _memoryCache;
+        private const string LeaderboardCacheKey = "laugh-score-leaderboard";
 
         // LaughScore Algorithm Configuration
         private const int REACTION_POINTS = 5;    // Highest value - direct humor indicator
         private const int SHARE_POINTS = 3;       // Moderate value - shows worth sharing  
         private const int COMMENT_POINTS = 2;     // Lower value - engagement but not humor
         
-        public LaughScoreService(MemeStreamDbContext context, ILogger<LaughScoreService> logger)
+        public LaughScoreService(
+            MemeStreamDbContext context,
+            ILogger<LaughScoreService> logger,
+            IMemoryCache memoryCache)
         {
             _context = context;
             _logger = logger;
+            _memoryCache = memoryCache;
         }
 
         public async Task<int> CalculateLaughScoreAsync(int userId)
@@ -35,6 +42,7 @@ namespace MemeStreamApi.services
             {
                 // Get all posts by this user
                 var userPosts = await _context.Posts
+                    .AsNoTracking()
                     .Where(p => p.UserId == userId)
                     .Select(p => p.Id)
                     .ToListAsync();
@@ -87,6 +95,7 @@ namespace MemeStreamApi.services
             try
             {
                 var userPosts = await _context.Posts
+                    .AsNoTracking()
                     .Where(p => p.UserId == userId)
                     .Select(p => p.Id)
                     .ToListAsync();
@@ -144,6 +153,7 @@ namespace MemeStreamApi.services
                     user.LaughScore = breakdown.TotalScore;
                     user.LastLaughScoreUpdate = DateTime.UtcNow;
                     await _context.SaveChangesAsync();
+                    _memoryCache.Remove(LeaderboardCacheKey);
                     _logger.LogInformation("Auto-updated LaughScore for user {UserId}: {OldScore} -> {NewScore}", 
                         userId, oldScore, breakdown.TotalScore);
                 }
@@ -171,10 +181,17 @@ namespace MemeStreamApi.services
                 var newScore = await CalculateLaughScoreAsync(userId);
                 var oldScore = user.LaughScore;
 
-                user.LaughScore = newScore;
-                user.LastLaughScoreUpdate = DateTime.UtcNow;
+                if (oldScore != newScore)
+                {
+                    user.LaughScore = newScore;
+                    user.LastLaughScoreUpdate = DateTime.UtcNow;
+                    _memoryCache.Remove(LeaderboardCacheKey);
+                }
 
-                await _context.SaveChangesAsync();
+                if (_context.Entry(user).State == EntityState.Modified)
+                {
+                    await _context.SaveChangesAsync();
+                }
 
                 _logger.LogInformation("LaughScore updated for user {UserId}: {OldScore} -> {NewScore}", 
                     userId, oldScore, newScore);
@@ -207,6 +224,10 @@ namespace MemeStreamApi.services
                 }
 
                 await _context.SaveChangesAsync();
+                if (updatedCount > 0)
+                {
+                    _memoryCache.Remove(LeaderboardCacheKey);
+                }
 
                 var duration = DateTime.UtcNow - startTime;
                 _logger.LogInformation("Bulk LaughScore recalculation completed: {UpdatedCount}/{TotalCount} users updated in {Duration}ms",
@@ -222,10 +243,14 @@ namespace MemeStreamApi.services
         {
             try
             {
-                var leaderboard = await _context.Users
+                limit = Math.Clamp(limit, 1, 100);
+                if (!_memoryCache.TryGetValue(LeaderboardCacheKey, out List<UserLaughScoreRanking>? leaderboard))
+                {
+                    leaderboard = await _context.Users
+                    .AsNoTracking()
                     .Where(u => u.LaughScore > 0)
                     .OrderByDescending(u => u.LaughScore)
-                    .Take(limit)
+                    .Take(100)
                     .Select(u => new UserLaughScoreRanking
                     {
                         UserId = u.Id,
@@ -237,14 +262,16 @@ namespace MemeStreamApi.services
                     })
                     .ToListAsync();
 
-                // Add ranking positions and funniness levels
-                for (int i = 0; i < leaderboard.Count; i++)
-                {
-                    leaderboard[i].Rank = i + 1;
-                    leaderboard[i].FunninessLevel = GetFunninessLevel(leaderboard[i].LaughScore);
+                    for (int i = 0; i < leaderboard.Count; i++)
+                    {
+                        leaderboard[i].Rank = i + 1;
+                        leaderboard[i].FunninessLevel = GetFunninessLevel(leaderboard[i].LaughScore);
+                    }
+
+                    _memoryCache.Set(LeaderboardCacheKey, leaderboard, TimeSpan.FromSeconds(60));
                 }
 
-                return leaderboard;
+                return leaderboard!.Take(limit).ToList();
             }
             catch (Exception ex)
             {
