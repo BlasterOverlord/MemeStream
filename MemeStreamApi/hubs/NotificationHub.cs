@@ -16,11 +16,7 @@ namespace MemeStreamApi.hubs
         private readonly ILogger<NotificationHub> _logger;
 
         // Enhanced connection tracking with metadata
-        private static readonly ConcurrentDictionary<int, NotificationConnectionInfo> UserConnections = new();
-
-        // Connection statistics for monitoring
-        private static int _totalConnections = 0;
-        private static readonly object _statsLock = new object();
+        private static readonly ConcurrentDictionary<string, NotificationConnectionInfo> Connections = new();
 
         public NotificationHub(INotificationService notificationService, ILogger<NotificationHub> logger)
         {
@@ -45,12 +41,7 @@ namespace MemeStreamApi.hubs
                     IpAddress = Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString()
                 };
 
-                UserConnections[userId] = connectionInfo;
-
-                lock (_statsLock)
-                {
-                    _totalConnections++;
-                }
+                Connections[connectionId] = connectionInfo;
 
                 await Groups.AddToGroupAsync(connectionId, $"user-{userId}");
 
@@ -72,7 +63,7 @@ namespace MemeStreamApi.hubs
                 await Clients.Caller.SendAsync("ReceiveRecentNotifications", recentNotifications);
 
                 _logger.LogInformation("User {UserId} connected to notifications hub with connection {ConnectionId}. Total connections: {TotalConnections}",
-                    userId, connectionId, _totalConnections);
+                    userId, connectionId, Connections.Count);
 
                 await base.OnConnectedAsync();
             }
@@ -89,18 +80,13 @@ namespace MemeStreamApi.hubs
                 var userId = Context.User.GetUserId();
                 var connectionId = Context.ConnectionId;
 
-                if (UserConnections.TryRemove(userId, out var connectionInfo))
+                if (Connections.TryRemove(connectionId, out var connectionInfo))
                 {
-                    lock (_statsLock)
-                    {
-                        _totalConnections = Math.Max(0, _totalConnections - 1);
-                    }
-
                     var duration = DateTime.UtcNow - connectionInfo.ConnectedAt;
 
                     _logger.LogInformation("User {UserId} disconnected from notifications hub connection {ConnectionId}. " +
                         "Duration: {Duration}. Total connections: {TotalConnections}. Exception: {Exception}",
-                        userId, connectionId, duration, _totalConnections, exception?.Message);
+                        userId, connectionId, duration, Connections.Count, exception?.Message);
                 }
 
                 await Groups.RemoveFromGroupAsync(connectionId, $"user-{userId}");
@@ -120,7 +106,7 @@ namespace MemeStreamApi.hubs
                 var userId = Context.User.GetUserId();
                 var connectionId = Context.ConnectionId;
 
-                if (UserConnections.TryGetValue(userId, out var connectionInfo))
+                if (Connections.TryGetValue(connectionId, out var connectionInfo))
                 {
                     connectionInfo.LastHeartbeat = DateTime.UtcNow;
                     connectionInfo.HeartbeatCount++;
@@ -143,11 +129,12 @@ namespace MemeStreamApi.hubs
 
                 if (IsAuthorizedForStats(userId))
                 {
+                    var connections = Connections.Values.ToList();
                     var stats = new
                     {
-                        TotalConnections = _totalConnections,
-                        ConnectedUsers = UserConnections.Count,
-                        Connections = UserConnections.Values.Select(c => new
+                        TotalConnections = connections.Count,
+                        ConnectedUsers = connections.Select(c => c.UserId).Distinct().Count(),
+                        Connections = connections.Where(c => c.UserId == userId).Select(c => new
                         {
                             c.UserId,
                             c.ConnectionId,
